@@ -119,9 +119,26 @@ function svgPath(points,color='#64748b',dash=''){
 }
 function drawElkEdges(layout){
  svg.replaceChildren();const NS='http://www.w3.org/2000/svg';
+ const familyCenters=new Map();
+ for(const node of layout.children||[]){
+  if(node.id&&node.id.startsWith('family:'))familyCenters.set(node.id,{x:(node.x||0)+(node.width||0)/2,y:(node.y||0)+(node.height||0)/2});
+ }
  for(const edge of layout.edges||[]){
+  const srcCenter=familyCenters.get(edge.sources?.[0]);
+  const tgtCenter=familyCenters.get(edge.targets?.[0]);
   for(const section of edge.sections||[]){
-   const points=[section.startPoint,...(section.bendPoints||[]),section.endPoint];svgPath(points);
+   const points=[section.startPoint,...(section.bendPoints||[]),section.endPoint];
+   if(srcCenter){
+    const first=points[0];
+    if(Math.abs(first.x-srcCenter.x)>0.5&&Math.abs(first.y-srcCenter.y)>0.5)points.unshift({x:first.x,y:srcCenter.y});
+    points.unshift(srcCenter);
+   }
+   if(tgtCenter){
+    const last=points[points.length-1];
+    if(Math.abs(last.x-tgtCenter.x)>0.5&&Math.abs(last.y-tgtCenter.y)>0.5)points.push({x:last.x,y:tgtCenter.y});
+    points.push(tgtCenter);
+   }
+   svgPath(points);
   }
  }
  // Spouse links remain independent of ELK's parent-child graph and generation ordering.
