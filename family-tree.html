@@ -37,7 +37,13 @@ main{flex:1;overflow:auto;position:relative;cursor:grab;overscroll-behavior:cont
 .rel-hint{font-size:.76rem;color:var(--muted);margin:4px 0 0;line-height:1.35}
 .card.rel-selected{outline:2px solid #059669;background:#ecfdf5}
 .card-actions button.links-btn{background:#d1fae5;color:#065f46}
-@media(max-width:760px){body{flex-direction:column}aside{width:100%;min-width:0;max-height:48vh;border-right:0;border-bottom:1px solid var(--border)}main{min-height:52vh}.zoom-controls{bottom:12px;right:12px}}
+.graph-legend{position:fixed;bottom:20px;left:360px;z-index:30;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 12px #0002;font-size:.78rem;color:var(--text);max-width:250px}
+.graph-legend summary{cursor:pointer;padding:7px 12px;font-weight:700;user-select:none;list-style-position:inside}
+.legend-body{padding:0 12px 10px;display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--border);margin-top:2px;padding-top:8px}
+.legend-section{font-size:.7rem;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:.03em;margin-top:4px}
+.legend-row{display:flex;align-items:center;gap:8px;font-size:.76rem}
+.legend-note{font-size:.7rem;color:var(--muted);line-height:1.35;margin:4px 0 0}
+@media(max-width:760px){body{flex-direction:column}aside{width:100%;min-width:0;max-height:48vh;border-right:0;border-bottom:1px solid var(--border)}main{min-height:52vh}.zoom-controls{bottom:12px;right:12px}.graph-legend{bottom:12px;left:12px;max-width:200px}}
 </style>
 </head>
 <body>
@@ -95,6 +101,22 @@ main{flex:1;overflow:auto;position:relative;cursor:grab;overscroll-behavior:cont
 <button class="danger" id="resetBtn">Reset Tree</button>
 </aside>
 <main id="treeViewport"><div id="zoomLayer"><div id="treeWrapper"><svg id="connectionsSvg" aria-hidden="true"></svg><div id="generationsContainer"></div></div></div></main>
+<details class="graph-legend" id="graphLegend">
+<summary>Legend</summary>
+<div class="legend-body">
+<div class="legend-section">Parent–Child</div>
+<div class="legend-row"><svg width="32" height="8" aria-hidden="true"><line x1="1" y1="4" x2="31" y2="4" stroke="#64748b" stroke-width="2.2" stroke-linecap="round"/></svg><span>Biological</span></div>
+<div class="legend-row"><svg width="32" height="8" aria-hidden="true"><line x1="1" y1="4" x2="31" y2="4" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round"/></svg><span>Adoptive</span></div>
+<div class="legend-row"><svg width="32" height="8" aria-hidden="true"><line x1="1" y1="4" x2="31" y2="4" stroke="#7c3aed" stroke-width="2.2" stroke-dasharray="6 5" stroke-linecap="round"/></svg><span>Step</span></div>
+<div class="legend-row"><svg width="32" height="8" aria-hidden="true"><line x1="1" y1="4" x2="31" y2="4" stroke="#0d9488" stroke-width="2.2" stroke-dasharray="2 4" stroke-linecap="round"/></svg><span>Foster</span></div>
+<div class="legend-section">Spouse / Partner</div>
+<div class="legend-row"><svg width="32" height="8" aria-hidden="true"><line x1="1" y1="4" x2="31" y2="4" stroke="#db2777" stroke-width="2.2" stroke-linecap="round"/></svg><span>Marriage</span></div>
+<div class="legend-row"><svg width="32" height="8" aria-hidden="true"><line x1="1" y1="4" x2="31" y2="4" stroke="#db2777" stroke-width="2.2" stroke-dasharray="6 5" stroke-linecap="round"/></svg><span>Partner</span></div>
+<div class="legend-row"><svg width="32" height="8" aria-hidden="true"><line x1="1" y1="4" x2="31" y2="4" stroke="#9ca3af" stroke-width="2.2" stroke-dasharray="6 5" stroke-linecap="round"/></svg><span>Divorced</span></div>
+<div class="legend-section">Derived Siblings</div>
+<p class="legend-note">Full, half, adoptive, foster, and step-siblings are derived automatically from parent and spouse links — not stored redundantly.</p>
+</div>
+</details>
 <div class="zoom-controls"><button id="zoomOut" title="Zoom out">−</button><span class="zoom-level" id="zoomDisplay">100%</span><button id="zoomIn" title="Zoom in">+</button><button id="zoomReset">Reset</button></div>
 <script src="./elk-api.js"></script>
 <script>
@@ -189,8 +211,16 @@ const RELATIONSHIP_STYLES={
  foster:{color:'#0d9488',dash:'2 4',label:'Foster'},
  spouse:{color:'#db2777',dash:'6 5',label:'Spouse / Partner'}
 };
+const SPOUSE_STYLES={
+ marriage:{color:'#db2777',dash:'',label:'Marriage'},
+ partner:{color:'#db2777',dash:'6 5',label:'Partner'},
+ divorced:{color:'#9ca3af',dash:'6 5',label:'Divorced'}
+};
 function getParentEdgeStyle(type){
  return RELATIONSHIP_STYLES[type]||RELATIONSHIP_STYLES.biological;
+}
+function getSpouseEdgeStyle(type){
+ return SPOUSE_STYLES[type]||SPOUSE_STYLES.marriage;
 }
 function getParentEdgeType(child,parentId){
  const rel=(child?.parents||[]).find(r=>r.personId===parentId);
@@ -417,14 +447,43 @@ function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors){
 }
 function drawElkEdges(layout){
  svg.replaceChildren();const NS='http://www.w3.org/2000/svg';
+ const byId=new Map(people.map(p=>[p.id,p]));
  const familyCenters=new Map();
+ const familyParents=new Map();
+ const familyChildren=new Map();
  const pcSegments=[];
  for(const node of layout.children||[]){
   if(node.id&&node.id.startsWith('family:'))familyCenters.set(node.id,{x:(node.x||0)+(node.width||0)/2,y:(node.y||0)+(node.height||0)/2});
  }
  for(const edge of layout.edges||[]){
-  const srcCenter=familyCenters.get(edge.sources?.[0]);
-  const tgtCenter=familyCenters.get(edge.targets?.[0]);
+  const src=edge.sources?.[0]||'',tgt=edge.targets?.[0]||'';
+  if(src.startsWith('person:')&&tgt.startsWith('family:')){
+   if(!familyParents.has(tgt))familyParents.set(tgt,[]);
+   familyParents.get(tgt).push(src.slice(7));
+  }else if(src.startsWith('family:')&&tgt.startsWith('person:')){
+   if(!familyChildren.has(src))familyChildren.set(src,[]);
+   familyChildren.get(src).push(tgt.slice(7));
+  }
+ }
+ const resolveEdgeType=types=>{
+  const unique=[...new Set(types.filter(Boolean))];
+  if(unique.length===1)return unique[0];
+  if(unique.includes('biological'))return 'biological';
+  return unique[0]||'biological';
+ };
+ for(const edge of layout.edges||[]){
+  const src=edge.sources?.[0]||'',tgt=edge.targets?.[0]||'';
+  const srcCenter=familyCenters.get(src);
+  const tgtCenter=familyCenters.get(tgt);
+  let relType='biological';
+  if(src.startsWith('person:')&&tgt.startsWith('family:')){
+   const pid=src.slice(7);
+   relType=resolveEdgeType((familyChildren.get(tgt)||[]).map(cid=>getParentEdgeType(byId.get(cid),pid)));
+  }else if(src.startsWith('family:')&&tgt.startsWith('person:')){
+   const child=byId.get(tgt.slice(7));
+   relType=resolveEdgeType((familyParents.get(src)||[]).map(pid=>getParentEdgeType(child,pid)));
+  }
+  const style=getParentEdgeStyle(relType);
   for(const section of edge.sections||[]){
    const points=[section.startPoint,...(section.bendPoints||[]),section.endPoint];
    if(srcCenter){
@@ -440,7 +499,7 @@ function drawElkEdges(layout){
    for(let i=0;i<points.length-1;i++){
     pcSegments.push({x1:points[i].x+48,y1:points[i].y+48,x2:points[i+1].x+48,y2:points[i+1].y+48});
    }
-   svgPath(points);
+   svgPath(points,style.color,style.dash);
   }
  }
  // Spouse links remain independent of ELK's parent-child graph and generation ordering.
@@ -451,8 +510,9 @@ function drawElkEdges(layout){
    if(!spId)continue;
    const a=cardBounds[person.id],b=cardBounds[spId];if(!a||!b)continue;
    const key=[person.id,spId].sort().join('|');if(seen.has(key))continue;seen.add(key);
+   const style=getSpouseEdgeStyle(rel.type);
    const points=routeSpousePair(person.id,spId,a,b,pcSegments,usedCorridors);
-   svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),'#db2777','6 5');
+   svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),style.color,style.dash);
   }
  }
 }
