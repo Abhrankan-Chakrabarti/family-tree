@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Offline Family Tree Builder</title>
+<style>
+:root{--bg:#f4f6f9;--panel:#fff;--primary:#2563eb;--border:#d1d5db;--text:#1f2937;--muted:#6b7280}
+*{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif}
+body{margin:0;display:flex;height:100vh;background:var(--bg);color:var(--text);overflow:hidden}
+aside{width:340px;min-width:300px;background:var(--panel);border-right:1px solid var(--border);padding:20px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;z-index:20}
+h1{font-size:1.25rem;margin:0 0 4px}.form-mode{font-size:.8rem;font-weight:700;color:var(--primary);text-transform:uppercase}
+label{font-size:.85rem;font-weight:600;display:block;margin:8px 0 4px}
+input,select,textarea{width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-size:.9rem}
+button{background:var(--primary);color:white;border:0;padding:10px;border-radius:6px;font-weight:600;cursor:pointer}button:hover{opacity:.9}button.secondary{background:#4b5563}button.import-btn{background:#059669}button.danger{background:#dc2626;margin-top:auto}
+.toolbar{display:grid;grid-template-columns:1fr 1fr;gap:6px}.toolbar button{font-size:.78rem;padding:8px 6px}.form-actions,.card-actions{display:flex;gap:8px;margin-top:10px}.form-actions button{flex:1}
+main{flex:1;overflow:auto;position:relative;cursor:grab;overscroll-behavior:contain}main.panning{cursor:grabbing;user-select:none}
+#zoomLayer{transform-origin:0 0;display:block;width:max-content;height:max-content}#treeWrapper{position:relative;padding:48px;display:block;width:max-content;min-width:100%;min-height:100%}
+#connectionsSvg{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:visible}#generationsContainer{position:relative;z-index:2;width:max-content}
+.generation{display:flex;align-items:flex-start;flex-wrap:nowrap;width:max-content;min-height:120px;position:relative}
+.card{position:relative;z-index:2;background:var(--panel);border:1px solid var(--border);border-left:4px solid var(--primary);border-radius:8px;padding:12px 16px;width:235px;flex:0 0 235px;box-shadow:0 2px 5px #00000012}
+.card.female{border-left-color:#db2777}.card.editing{outline:2px solid #f59e0b;background:#fffbeb}.card h3{margin:0 0 5px;font-size:1rem;overflow-wrap:anywhere}.card h3.unnamed{color:var(--muted);font-style:italic}.card p{margin:3px 0;font-size:.82rem;color:var(--muted);overflow-wrap:anywhere}.card .notes{margin-top:7px;font-style:italic;color:var(--text);white-space:pre-wrap}.card-actions button{padding:4px 8px;font-size:.75rem;background:#e5e7eb;color:#374151}.card-actions button.edit-btn{background:#dbeafe;color:#1e40af}
+.zoom-controls{position:fixed;bottom:20px;right:24px;z-index:30;display:flex;align-items:center;gap:6px;background:var(--panel);padding:6px 10px;border-radius:8px;border:1px solid var(--border);box-shadow:0 4px 12px #0002}.zoom-controls button{padding:6px 12px;font-size:.85rem;background:#e5e7eb;color:var(--text)}.zoom-level{font-size:.82rem;font-weight:700;min-width:48px;text-align:center}
+.empty{color:var(--muted);padding:20px}.status{font-size:.78rem;color:var(--muted);line-height:1.4}
+@media(max-width:760px){body{flex-direction:column}aside{width:100%;min-width:0;max-height:48vh;border-right:0;border-bottom:1px solid var(--border)}main{min-height:52vh}.zoom-controls{bottom:12px;right:12px}}
+</style>
+</head>
+<body>
+<aside>
+<h1>Family Tree Builder</h1>
+<div class="toolbar">
+<button class="import-btn" id="importJsonBtn">Import JSON</button><button class="secondary" id="exportJsonBtn">Backup JSON</button>
+<button class="import-btn" id="importGedBtn">Import .GED</button><button class="secondary" id="exportGedBtn">Export .GED</button>
+<input type="file" id="jsonFileInput" accept=".json,application/json" hidden><input type="file" id="gedFileInput" accept=".ged,.gedcom,text/plain" hidden>
+</div>
+<form id="personForm">
+<div class="form-mode" id="formModeLabel">Add New Person</div><input type="hidden" id="editId">
+<label for="name">Full Name (optional for unknown relatives)</label><input id="name" type="text" placeholder="e.g. Jane Doe">
+<label for="birth">Birth Year / Date</label><input id="birth" type="text" placeholder="e.g. 1985 or 12 MAY 1985">
+<label for="gender">Gender</label><select id="gender"><option value="U">Unspecified</option><option value="F">Female</option><option value="M">Male</option></select>
+<label for="fatherId">Father</label><select id="fatherId"><option value="">-- None --</option></select>
+<label for="motherId">Mother</label><select id="motherId"><option value="">-- None --</option></select>
+<label for="spouseId">Spouse</label><select id="spouseId"><option value="">-- None --</option></select>
+<label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Birthplace, occupation, etc."></textarea>
+<div class="form-actions"><button type="submit" id="submitBtn">+ Add Person</button><button type="button" class="secondary" id="cancelEditBtn" hidden>Cancel</button></div>
+</form>
+<p class="status">Your tree is stored locally in this browser. Export a JSON backup regularly. Importing replaces the current tree after confirmation.</p>
+<button class="danger" id="resetBtn">Reset Tree</button>
+</aside>
+<main id="treeViewport"><div id="zoomLayer"><div id="treeWrapper"><svg id="connectionsSvg" aria-hidden="true"></svg><div id="generationsContainer"></div></div></div></main>
+<div class="zoom-controls"><button id="zoomOut" title="Zoom out">−</button><span class="zoom-level" id="zoomDisplay">100%</span><button id="zoomIn" title="Zoom in">+</button><button id="zoomReset">Reset</button></div>
+<script src="./elk-api.js"></script>
+<script>
+'use strict';
+const STORAGE_KEY='myFamilyTree';
+const CARD_W=235;
+const ELK_WORKER_URL=new URL('./elk-worker.min.js',window.location.href).href;
+const elk=new ELK({workerUrl:ELK_WORKER_URL});
+const $=id=>document.getElementById(id);
+const form=$('personForm'),viewport=$('treeViewport'),zoomLayer=$('zoomLayer'),wrapper=$('treeWrapper'),container=$('generationsContainer'),svg=$('connectionsSvg');
+let people=loadPeople(),zoomScale=1,cardBounds={},layoutVersion=0,lastElkLayout=null;
+function loadPeople(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?normalizePeople(v):[]}catch{return []}}
+function normalizePeople(input){const seen=new Set();return input.filter(p=>p&&typeof p==='object'&&p.id!==undefined&&p.id!==null&&String(p.id)!=='').map(p=>({id:String(p.id),name:String(p.name??'').trim(),birth:String(p.birth??'').trim(),gender:['M','F','U'].includes(p.gender)?p.gender:'U',fatherId:p.fatherId?String(p.fatherId):'',motherId:p.motherId?String(p.motherId):'',spouseId:p.spouseId?String(p.spouseId):'',notes:String(p.notes??'').trim()})).filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true})}
+function displayName(p){return p&&p.name?p.name:'(Unnamed Relative)'}
+function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(people))}catch(e){alert('Could not save to browser storage: '+e.message)}render()}
+function downloadFile(content,filename,mime){const blob=new Blob([content],{type:mime});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderDropdowns(excludeId=''){for(const id of ['fatherId','motherId','spouseId']){const select=$(id);select.replaceChildren(new Option('-- None --',''));people.forEach(p=>{if(p.id===excludeId)return;if(id==='fatherId'&&p.gender==='F')return;if(id==='motherId'&&p.gender==='M')return;select.add(new Option(`${displayName(p)}${p.birth?' ('+p.birth+')':''}`,p.id))})}}
+function getGeneration(person,memo=new Map(),visiting=new Set()) {if(memo.has(person.id))return memo.get(person.id);if(visiting.has(person.id))return 0;visiting.add(person.id);const f=people.find(p=>p.id===person.fatherId),m=people.find(p=>p.id===person.motherId);const value=Math.max(f?getGeneration(f,memo,visiting)+1:0,m?getGeneration(m,memo,visiting)+1:0);visiting.delete(person.id);memo.set(person.id,value);return value}
+function makeInfo(card,label,value,className=''){if(!value)return;const p=document.createElement('p');if(className)p.className=className;const strong=document.createElement('strong');strong.textContent=label+': ';p.append(strong,document.createTextNode(value));card.appendChild(p)}
+function createPersonCard(person,editingId){
+ const card=document.createElement('article');
+ card.className='card'+(person.gender==='F'?' female':'')+(editingId===person.id?' editing':'');
+ card.dataset.id=person.id;
+ card.style.position='absolute';card.style.left='48px';card.style.top='48px';
+ const h=document.createElement('h3');h.className=person.name?'':'unnamed';h.textContent=displayName(person);card.appendChild(h);
+ const father=people.find(p=>p.id===person.fatherId),mother=people.find(p=>p.id===person.motherId),spouse=people.find(p=>p.id===person.spouseId);
+ makeInfo(card,'Born',person.birth);makeInfo(card,'Father',father?displayName(father):'');makeInfo(card,'Mother',mother?displayName(mother):'');makeInfo(card,'Spouse',spouse?displayName(spouse):'');makeInfo(card,'Notes',person.notes,'notes');
+ const actions=document.createElement('div');actions.className='card-actions';
+ const edit=document.createElement('button');edit.className='edit-btn';edit.textContent='Edit';edit.addEventListener('click',()=>startEdit(person.id));
+ const remove=document.createElement('button');remove.textContent='Remove';remove.addEventListener('click',()=>deletePerson(person.id));
+ actions.append(edit,remove);card.appendChild(actions);return card;
+}
+function buildElkGraph(){
+ const nodes=[...container.querySelectorAll('.card[data-id]')];
+ const sizes=new Map(nodes.map(card=>[card.dataset.id,{width:Math.ceil(card.offsetWidth||CARD_W),height:Math.ceil(card.offsetHeight||150)}]));
+ const children=people.map(p=>{const z=sizes.get(p.id);return{id:'person:'+p.id,width:z.width,height:z.height}});
+ const familyGroups=new Map();
+ for(const child of people){
+  const father=people.some(p=>p.id===child.fatherId)?child.fatherId:'';
+  const mother=people.some(p=>p.id===child.motherId)?child.motherId:'';
+  if(!father&&!mother)continue;
+  const key=JSON.stringify([father,mother]);
+  if(!familyGroups.has(key))familyGroups.set(key,{father,mother,children:[]});
+  familyGroups.get(key).children.push(child.id);
+ }
+ const edges=[];let familyIndex=0;
+ for(const family of familyGroups.values()){
+  const familyId='family:'+familyIndex++;
+  children.push({id:familyId,width:10,height:10,layoutOptions:{'elk.portConstraints':'FIXED_ORDER'}});
+  if(family.father)edges.push({id:'parent:'+family.father+':'+familyId,sources:['person:'+family.father],targets:[familyId]});
+  if(family.mother)edges.push({id:'parent:'+family.mother+':'+familyId,sources:['person:'+family.mother],targets:[familyId]});
+  for(const childId of family.children)edges.push({id:'child:'+familyId+':'+childId,sources:[familyId],targets:['person:'+childId]});
+ }
+ return {graph:{id:'family-tree-root',layoutOptions:{
+  'elk.algorithm':'layered','elk.direction':'DOWN','elk.edgeRouting':'ORTHOGONAL',
+  'elk.spacing.nodeNode':'44','elk.spacing.edgeNode':'20','elk.spacing.edgeEdge':'18',
+  'elk.layered.spacing.nodeNodeBetweenLayers':'112','elk.layered.spacing.edgeNodeBetweenLayers':'28',
+  'elk.layered.crossingMinimization.strategy':'LAYER_SWEEP',
+  'elk.layered.nodePlacement.strategy':'NETWORK_SIMPLEX',
+  'elk.layered.cycleBreaking.strategy':'GREEDY'
+ },children,edges},sizes};
+}
+function svgPath(points,color='#64748b',dash=''){
+ if(!points||points.length<2)return;
+ const NS='http://www.w3.org/2000/svg';const el=document.createElementNS(NS,'path');
+ el.setAttribute('d',points.map((p,i)=>(i?'L':'M')+' '+(p.x+48)+' '+(p.y+48)).join(' '));
+ el.setAttribute('fill','none');el.setAttribute('stroke',color);el.setAttribute('stroke-width','2.2');el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');if(dash)el.setAttribute('stroke-dasharray',dash);svg.appendChild(el);
+}
+function drawElkEdges(layout){
+ svg.replaceChildren();const NS='http://www.w3.org/2000/svg';
+ for(const edge of layout.edges||[]){
+  for(const section of edge.sections||[]){
+   const points=[section.startPoint,...(section.bendPoints||[]),section.endPoint];svgPath(points);
+  }
+ }
+ // Spouse links remain independent of ELK's parent-child graph and generation ordering.
+ const seen=new Set();
+ for(const person of people){
+  if(!person.spouseId)continue;const a=cardBounds[person.id],b=cardBounds[person.spouseId];if(!a||!b)continue;
+  const key=[person.id,person.spouseId].sort().join('|');if(seen.has(key))continue;seen.add(key);
+  let points;
+  if(a.right<=b.left){const y1=a.top+a.height/2,y2=b.top+b.height/2,mid=(a.right+b.left)/2;points=[{x:a.right,y:y1},{x:mid,y:y1},{x:mid,y:y2},{x:b.left,y:y2}];}
+  else if(b.right<=a.left){const y1=b.top+b.height/2,y2=a.top+a.height/2,mid=(b.right+a.left)/2;points=[{x:b.right,y:y1},{x:mid,y:y1},{x:mid,y:y2},{x:a.left,y:y2}];}
+  else {const left=a.centerX<=b.centerX?a:b,right=a.centerX<=b.centerX?b:a;const x= Math.max(left.right,right.right)+22;points=[{x:left.right,y:left.centerY},{x,y:left.centerY},{x,rightY:right.centerY},{x:right.left,y:right.centerY}].map(p=>({x:p.x,y:p.y??p.rightY}));}
+  svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),'#db2777','6 5');
+ }
+}
+async function render(){
+ const token=++layoutVersion;const editingId=$('editId').value;if(!editingId)renderDropdowns();
+ container.replaceChildren();svg.replaceChildren();cardBounds={};lastElkLayout=null;
+ if(!people.length){const p=document.createElement('p');p.className='empty';p.textContent='Your tree is empty. Import a JSON backup or GEDCOM file to get started.';container.appendChild(p);wrapper.style.width='696px';wrapper.style.height='496px';svg.setAttribute('width','696');svg.setAttribute('height','496');zoomLayer.style.width='696px';zoomLayer.style.height='496px';return;}
+ const cardById=new Map();for(const person of people){const card=createPersonCard(person,editingId);cardById.set(person.id,card);container.appendChild(card);}
+ // Let the browser calculate each card's true height before asking ELK to position it.
+ await new Promise(resolve=>requestAnimationFrame(resolve));if(token!==layoutVersion)return;
+ try{
+  const {graph,sizes}=buildElkGraph();const layout=await elk.layout(graph);if(token!==layoutVersion)return;lastElkLayout=layout;
+  const nodeById=new Map((layout.children||[]).map(node=>[node.id,node]));
+  for(const person of people){const node=nodeById.get('person:'+person.id);const card=cardById.get(person.id);if(!node||!card)continue;card.style.left=(node.x||0)+'px';card.style.top=(node.y||0)+'px';}
+  const width=Math.max(600,Math.ceil(layout.width||600))+96,height=Math.max(400,Math.ceil(layout.height||400))+96;
+  container.style.width=Math.max(0,width-96)+'px';container.style.height=Math.max(0,height-96)+'px';
+  wrapper.style.width=width+'px';wrapper.style.height=height+'px';
+  svg.setAttribute('width',width);svg.setAttribute('height',height);svg.setAttribute('viewBox',`0 0 ${width} ${height}`);
+  measureCards();drawElkEdges(layout);updateCanvasSize();applyZoom();
+ }catch(error){
+  if(token!==layoutVersion)return;console.error('ELK layout failed:',error);
+  // Keep the editor usable if the local worker cannot be started; show a clear diagnostic.
+  const message=document.createElement('p');message.className='empty';message.textContent='Layout engine could not start. Open this folder through a local HTTP server so the offline ELK worker can load, then reload. Details: '+error.message;container.prepend(message);
+  let x=48,y=48,rowHeight=0;for(const person of people){const card=cardById.get(person.id);card.style.left=x+'px';card.style.top=y+'px';rowHeight=Math.max(rowHeight,card.offsetHeight);x+=CARD_W+28;if(x>900){x=48;y+=rowHeight+40;rowHeight=0;}}
+  measureCards();updateCanvasSize();
+ }
+}
+function measureCards(){const wr=wrapper.getBoundingClientRect();document.querySelectorAll('.card[data-id]').forEach(card=>{const r=card.getBoundingClientRect();cardBounds[card.dataset.id]={left:(r.left-wr.left)/zoomScale,right:(r.right-wr.left)/zoomScale,top:(r.top-wr.top)/zoomScale,bottom:(r.bottom-wr.top)/zoomScale,centerX:((r.left+r.right)/2-wr.left)/zoomScale,centerY:((r.top+r.bottom)/2-wr.top)/zoomScale,width:r.width/zoomScale,height:r.height/zoomScale}})}
+function updateCanvasSize(){const maxRight=Math.max(600,...Object.values(cardBounds).map(b=>b.right))+48;const maxBottom=Math.max(400,...Object.values(cardBounds).map(b=>b.bottom))+80;const width=Math.max(maxRight,parseFloat(wrapper.style.width)||0),height=Math.max(maxBottom,parseFloat(wrapper.style.height)||0);wrapper.style.width=width+'px';wrapper.style.height=height+'px';svg.setAttribute('width',width);svg.setAttribute('height',height);svg.setAttribute('viewBox',`0 0 ${width} ${height}`);zoomLayer.style.width=(width*zoomScale)+'px';zoomLayer.style.height=(height*zoomScale)+'px'}
+function startEdit(id){const p=people.find(x=>x.id===id);if(!p)return;$('editId').value=p.id;$('formModeLabel').textContent='Editing: '+displayName(p);$('submitBtn').textContent='Save Changes';$('cancelEditBtn').hidden=false;$('name').value=p.name;$('birth').value=p.birth;$('gender').value=p.gender;renderDropdowns(p.id);$('fatherId').value=p.fatherId;$('motherId').value=p.motherId;$('spouseId').value=p.spouseId;$('notes').value=p.notes;render();$('name').focus()}
+function cancelEdit(){ $('editId').value='';$('formModeLabel').textContent='Add New Person';$('submitBtn').textContent='+ Add Person';$('cancelEditBtn').hidden=true;form.reset();render() }
+form.addEventListener('submit',e=>{e.preventDefault();const editId=$('editId').value;const data={name:$('name').value.trim(),birth:$('birth').value.trim(),gender:$('gender').value,fatherId:$('fatherId').value,motherId:$('motherId').value,spouseId:$('spouseId').value,notes:$('notes').value.trim()};if(data.fatherId===editId||data.motherId===editId||data.spouseId===editId){alert('A person cannot be their own parent or spouse.');return}if(data.fatherId&&data.fatherId===data.motherId){alert('Father and mother cannot be the same person.');return}if(editId){const existing=people.find(p=>p.id===editId);if(!existing)return;const oldSpouse=people.find(p=>p.id===existing.spouseId);if(oldSpouse&&oldSpouse.spouseId===editId&&existing.spouseId!==data.spouseId)oldSpouse.spouseId='';Object.assign(existing,data);const newSpouse=people.find(p=>p.id===data.spouseId);if(newSpouse)newSpouse.spouseId=editId;cancelEdit()}else{const id='I'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);const spouse=people.find(p=>p.id===data.spouseId);if(spouse)spouse.spouseId=id;people.push({id,...data});form.reset()}save()});
+function deletePerson(id){if(!confirm('Remove this person? References to them will be cleared.'))return;if($('editId').value===id)cancelEdit();people=people.filter(p=>p.id!==id).map(p=>({...p,fatherId:p.fatherId===id?'':p.fatherId,motherId:p.motherId===id?'':p.motherId,spouseId:p.spouseId===id?'':p.spouseId}));save()}
+function clearTree(){if(!confirm('Delete all people in this tree? This cannot be undone unless you have a backup.'))return;people=[];cancelEdit();save()}
+function importJSON(event){const file=event.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const parsed=JSON.parse(reader.result);if(!Array.isArray(parsed))throw new Error('Expected an array of person records.');const normalized=normalizePeople(parsed);if(!normalized.length)throw new Error('No valid records with IDs were found.');if(!confirm(`Replace the current tree with ${normalized.length} people?`))return;people=normalized;cancelEdit();save();alert(`Imported ${people.length} people.`)}catch(err){alert('JSON import failed: '+err.message)}finally{event.target.value=''}};reader.onerror=()=>{alert('Could not read the selected file.');event.target.value=''};reader.readAsText(file)}
+function exportJSON(){downloadFile(JSON.stringify(people,null,2),'family-tree-backup.json','application/json;charset=utf-8')}
+function parseGEDCOM(text){const lines=text.split(/\r?\n/),individuals={},families={};let type=null,record=null,subtag='';for(const raw of lines){const line=raw.trim();if(!line)continue;const m=line.match(/^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?:\s+(.*))?$/i);if(!m)continue;const level=+m[1],pointer=m[2]||'',tag=m[3].toUpperCase(),value=(m[4]||'').trim();if(level===0){subtag='';if(tag==='INDI'&&pointer){type='INDI';record=individuals[pointer]={id:pointer,name:'',birth:'',gender:'U',fatherId:'',motherId:'',spouseId:'',notes:''}}else if(tag==='FAM'&&pointer){type='FAM';record=families[pointer]={husb:'',wife:'',chil:[]}}else{type=null;record=null}continue}if(!record)continue;if(type==='INDI'){if(level===1){subtag=tag;if(tag==='NAME')record.name=value.replace(/\//g,'').replace(/\s+/g,' ').trim();else if(tag==='SEX')record.gender=['M','F'].includes(value)?value:'U';else if(tag==='NOTE')record.notes+=value}else if(level===2){if(subtag==='BIRT'&&tag==='DATE')record.birth=value;else if(subtag==='NOTE'&&(tag==='CONT'||tag==='CONC'))record.notes+=(tag==='CONT'?'\n':'')+value}}else if(type==='FAM'&&level===1){if(tag==='HUSB')record.husb=value;else if(tag==='WIFE')record.wife=value;else if(tag==='CHIL')record.chil.push(value)}}Object.values(families).forEach(f=>{if(f.husb&&f.wife){if(individuals[f.husb])individuals[f.husb].spouseId=f.wife;if(individuals[f.wife])individuals[f.wife].spouseId=f.husb}f.chil.forEach(id=>{if(individuals[id]){if(f.husb)individuals[id].fatherId=f.husb;if(f.wife)individuals[id].motherId=f.wife}})});return Object.values(individuals)}
+function importGEDCOM(event){const file=event.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const imported=parseGEDCOM(reader.result);if(!imported.length)throw new Error('No individuals found.');if(!confirm(`Replace the current tree with ${imported.length} people?`))return;people=normalizePeople(imported);cancelEdit();save();alert(`Imported ${people.length} people.`)}catch(err){alert('GEDCOM import failed: '+err.message)}finally{event.target.value=''}};reader.onerror=()=>{alert('Could not read the selected file.');event.target.value=''};reader.readAsText(file)}
+function exportGEDCOM(){const idMap={};people.forEach((p,i)=>idMap[p.id]=`@I${i+1}@`);let ged='0 HEAD\n1 SOUR OfflineFamilyTreeBuilder\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n';people.forEach(p=>{const words=(p.name||'Unknown').split(/\s+/),last=words.length>1?words.pop():'';ged+=`0 ${idMap[p.id]} INDI\n1 NAME ${words.join(' ')} /${last}/\n`;if(p.gender!=='U')ged+=`1 SEX ${p.gender}\n`;if(p.birth)ged+=`1 BIRT\n2 DATE ${p.birth}\n`;if(p.notes)ged+=`1 NOTE ${p.notes.replace(/\r?\n/g,' ') }\n`});const fams=new Map();people.forEach(p=>{if(p.fatherId||p.motherId){const key='parents:'+JSON.stringify([p.fatherId,p.motherId]);if(!fams.has(key))fams.set(key,{husb:p.fatherId,wife:p.motherId,children:[]});fams.get(key).children.push(p.id)}if(p.spouseId){const pair=[p.id,p.spouseId].sort();const key='couple:'+JSON.stringify(pair);if(!fams.has(key)){const a=people.find(x=>x.id===pair[0]),b=people.find(x=>x.id===pair[1]);fams.set(key,{husb:a?.gender==='F'?b?.id:a?.id,wife:a?.gender==='F'?a?.id:b?.id,children:[]})}}});let n=0;fams.forEach(f=>{ged+=`0 @F${++n}@ FAM\n`;if(f.husb&&idMap[f.husb])ged+=`1 HUSB ${idMap[f.husb]}\n`;if(f.wife&&idMap[f.wife])ged+=`1 WIFE ${idMap[f.wife]}\n`;f.children.forEach(id=>{if(idMap[id])ged+=`1 CHIL ${idMap[id]}\n`})});ged+='0 TRLR\n';downloadFile(ged,'family-tree.ged','text/plain;charset=utf-8')}
+function applyZoom(){zoomLayer.style.transform=`scale(${zoomScale})`;$('zoomDisplay').textContent=Math.round(zoomScale*100)+'%';const w=parseFloat(wrapper.style.width)||wrapper.scrollWidth,h=parseFloat(wrapper.style.height)||wrapper.scrollHeight;zoomLayer.style.width=(w*zoomScale)+'px';zoomLayer.style.height=(h*zoomScale)+'px'}
+function adjustZoom(delta){const old=zoomScale;zoomScale=Math.min(2.5,Math.max(.3,Math.round((zoomScale+delta)*100)/100));if(old===zoomScale)return;applyZoom()}
+function resetZoom(){zoomScale=1;applyZoom();viewport.scrollTo({left:0,top:0,behavior:'smooth'})}
+let pan=null;viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.card')||e.target.closest('button'))return;pan={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};viewport.classList.add('panning');viewport.setPointerCapture(e.pointerId)});viewport.addEventListener('pointermove',e=>{if(!pan)return;viewport.scrollLeft=pan.left-(e.clientX-pan.x);viewport.scrollTop=pan.top-(e.clientY-pan.y)});function stopPan(){pan=null;viewport.classList.remove('panning')}viewport.addEventListener('pointerup',stopPan);viewport.addEventListener('pointercancel',stopPan);
+$('importJsonBtn').addEventListener('click',()=>$('jsonFileInput').click());$('exportJsonBtn').addEventListener('click',exportJSON);$('importGedBtn').addEventListener('click',()=>$('gedFileInput').click());$('exportGedBtn').addEventListener('click',exportGEDCOM);$('jsonFileInput').addEventListener('change',importJSON);$('gedFileInput').addEventListener('change',importGEDCOM);$('cancelEditBtn').addEventListener('click',cancelEdit);$('resetBtn').addEventListener('click',clearTree);$('zoomIn').addEventListener('click',()=>adjustZoom(.15));$('zoomOut').addEventListener('click',()=>adjustZoom(-.15));$('zoomReset').addEventListener('click',resetZoom);window.addEventListener('resize',()=>requestAnimationFrame(()=>{measureCards();if(lastElkLayout)drawElkEdges(lastElkLayout);updateCanvasSize()}));
+render();applyZoom();
+</script>
+</body>
+</html>
