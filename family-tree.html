@@ -134,6 +134,14 @@ const STORAGE_KEY='myFamilyTree';
 const CARD_W=235;
 const ELK_WORKER_URL=new URL('./elk-worker.min.js',window.location.href).href;
 const elk=new ELK({workerUrl:ELK_WORKER_URL});
+const NODE_PLACEMENT_STRATEGIES=['BRANDES_KOEPF','NETWORK_SIMPLEX'];
+const DEFAULT_NODE_PLACEMENT='BRANDES_KOEPF';
+const ACTIVE_NODE_PLACEMENT=(()=>{
+ try{
+  const req=new URLSearchParams(window.location.search).get('layout')?.toUpperCase();
+  return NODE_PLACEMENT_STRATEGIES.includes(req)?req:DEFAULT_NODE_PLACEMENT;
+ }catch{return DEFAULT_NODE_PLACEMENT;}
+})();
 const $=id=>document.getElementById(id);
 const form=$('personForm'),viewport=$('treeViewport'),zoomLayer=$('zoomLayer'),wrapper=$('treeWrapper'),container=$('generationsContainer'),svg=$('connectionsSvg');
 const PARENT_ROLES=['father','mother','parent'];
@@ -357,7 +365,7 @@ function buildElkGraph(){
   'elk.spacing.nodeNode':'44','elk.spacing.edgeNode':'20','elk.spacing.edgeEdge':'18',
   'elk.layered.spacing.nodeNodeBetweenLayers':'112','elk.layered.spacing.edgeNodeBetweenLayers':'28',
   'elk.layered.crossingMinimization.strategy':'LAYER_SWEEP',
-  'elk.layered.nodePlacement.strategy':'NETWORK_SIMPLEX',
+  'elk.layered.nodePlacement.strategy':ACTIVE_NODE_PLACEMENT,
   'elk.layered.cycleBreaking.strategy':'GREEDY'
  },children,edges},sizes};
 }
