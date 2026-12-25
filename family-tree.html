@@ -142,6 +142,10 @@ const ACTIVE_NODE_PLACEMENT=(()=>{
   return NODE_PLACEMENT_STRATEGIES.includes(req)?req:DEFAULT_NODE_PLACEMENT;
  }catch{return DEFAULT_NODE_PLACEMENT;}
 })();
+const PROFILE_ENABLED=(()=>{
+ try{return new URLSearchParams(window.location.search).get('profile')==='1';}
+ catch{return false;}
+})();
 const $=id=>document.getElementById(id);
 const form=$('personForm'),viewport=$('treeViewport'),zoomLayer=$('zoomLayer'),wrapper=$('treeWrapper'),container=$('generationsContainer'),svg=$('connectionsSvg');
 const PARENT_ROLES=['father','mother','parent'];
@@ -493,13 +497,14 @@ function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors,cardEntries=null){
  const x=Math.max(left.right,right.right)+22;
  return [{x:left.right,y:left.centerY},{x,y:left.centerY},{x,y:right.centerY},{x:right.left,y:right.centerY}];
 }
-function drawElkEdges(layout){
+function drawElkEdges(layout,profileOut=null){
  svg.replaceChildren();const NS='http://www.w3.org/2000/svg';
  const byId=new Map(people.map(p=>[p.id,p]));
  const familyCenters=new Map();
  const familyParents=new Map();
  const familyChildren=new Map();
  const pcSegments=[];
+ const tSvgStart=profileOut?performance.now():0;
  for(const node of layout.children||[]){
   if(node.id&&node.id.startsWith('family:'))familyCenters.set(node.id,{x:(node.x||0)+(node.width||0)/2,y:(node.y||0)+(node.height||0)/2});
  }
@@ -551,6 +556,8 @@ function drawElkEdges(layout){
   }
  }
  // Spouse links remain independent of ELK's parent-child graph and generation ordering.
+ const tRouteStart=profileOut?performance.now():0;
+ let spouseRouteMs=0;
  const seen=new Set();const usedCorridors=[];const cardEntries=Object.entries(cardBounds);
  for(const person of people){
   for(const rel of person.spouses||[]){
@@ -559,27 +566,66 @@ function drawElkEdges(layout){
    const a=cardBounds[person.id],b=cardBounds[spId];if(!a||!b)continue;
    const key=[person.id,spId].sort().join('|');if(seen.has(key))continue;seen.add(key);
    const style=getSpouseEdgeStyle(rel.type);
+   const tr0=profileOut?performance.now():0;
    const points=routeSpousePair(person.id,spId,a,b,pcSegments,usedCorridors,cardEntries);
+   if(profileOut)spouseRouteMs+=performance.now()-tr0;
    svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),style.color,style.dash);
   }
+ }
+ if(profileOut){
+  const totalEdgeMs=performance.now()-tSvgStart;
+  profileOut.spouseRoutingMs=spouseRouteMs;
+  profileOut.svgCreationMs=Math.max(0,totalEdgeMs-spouseRouteMs);
  }
 }
 async function render(){
  const token=++layoutVersion;const editingId=$('editId').value;if(!editingId)renderDropdowns();renderRelationshipPanel();
+ const prof=PROFILE_ENABLED?{strategy:ACTIVE_NODE_PLACEMENT,people:people.length,tStart:performance.now()}:null;
  container.replaceChildren();svg.replaceChildren();cardBounds={};lastElkLayout=null;
  if(!people.length){const p=document.createElement('p');p.className='empty';p.textContent='Your tree is empty. Import a JSON backup or GEDCOM file to get started.';container.appendChild(p);wrapper.style.width='696px';wrapper.style.height='496px';svg.setAttribute('width','696');svg.setAttribute('height','496');zoomLayer.style.width='696px';zoomLayer.style.height='496px';return;}
  const cardById=new Map();for(const person of people){const card=createPersonCard(person,editingId);cardById.set(person.id,card);container.appendChild(card);}
  // Let the browser calculate each card's true height before asking ELK to position it.
  await new Promise(resolve=>requestAnimationFrame(resolve));if(token!==layoutVersion)return;
  try{
-  const {graph,sizes}=buildElkGraph();const layout=await elk.layout(graph);if(token!==layoutVersion)return;alignLayersToTop(layout);lastElkLayout=layout;
+  const tg0=prof?performance.now():0;
+  const {graph,sizes}=buildElkGraph();
+  if(prof){prof.graphConstructionMs=performance.now()-tg0;prof.elkNodes=graph.children.length;prof.elkEdges=graph.edges.length;}
+  const tw0=prof?performance.now():0;
+  const layout=await elk.layout(graph);if(token!==layoutVersion)return;
+  if(prof)prof.workerLayoutMs=performance.now()-tw0;
+  const ta0=prof?performance.now():0;
+  alignLayersToTop(layout);
+  if(prof)prof.alignLayersMs=performance.now()-ta0;
+  lastElkLayout=layout;
   const nodeById=new Map((layout.children||[]).map(node=>[node.id,node]));
   for(const person of people){const node=nodeById.get('person:'+person.id);const card=cardById.get(person.id);if(!node||!card)continue;card.style.left=(node.x||0)+'px';card.style.top=(node.y||0)+'px';}
   const width=Math.max(600,Math.ceil(layout.width||600))+96,height=Math.max(400,Math.ceil(layout.height||400))+96;
   container.style.width=Math.max(0,width-96)+'px';container.style.height=Math.max(0,height-96)+'px';
   wrapper.style.width=width+'px';wrapper.style.height=height+'px';
   svg.setAttribute('width',width);svg.setAttribute('height',height);svg.setAttribute('viewBox',`0 0 ${width} ${height}`);
-  measureCards();drawElkEdges(layout);highlightSiblingsFor(activeRelId);updateCanvasSize();applyZoom();
+  measureCards();drawElkEdges(layout,prof);highlightSiblingsFor(activeRelId);updateCanvasSize();applyZoom();
+  if(prof){
+   prof.canvas=`${width}x${height}`;
+   prof.totalBeforeRafMs=performance.now()-prof.tStart;
+   requestAnimationFrame(()=>{
+    if(token!==layoutVersion)return;
+    prof.frameScheduledMs=performance.now()-prof.tStart;
+    console.info('[family-tree profile]',{
+     strategy:prof.strategy,
+     people:prof.people,
+     elkNodes:prof.elkNodes,
+     elkEdges:prof.elkEdges,
+     canvas:prof.canvas,
+     graphConstructionMs:+prof.graphConstructionMs.toFixed(2),
+     workerLayoutMs:+prof.workerLayoutMs.toFixed(2),
+     alignLayersMs:+prof.alignLayersMs.toFixed(2),
+     spouseRoutingMs:+prof.spouseRoutingMs.toFixed(2),
+     svgCreationMs:+prof.svgCreationMs.toFixed(2),
+     totalRenderMs:+prof.totalBeforeRafMs.toFixed(2),
+     'frameScheduledMs (rAF)':+prof.frameScheduledMs.toFixed(2)
+    });
+   });
+  }
  }catch(error){
   if(token!==layoutVersion)return;console.error('ELK layout failed:',error);
   // Keep the editor usable if the local worker cannot be started; show a clear diagnostic.
