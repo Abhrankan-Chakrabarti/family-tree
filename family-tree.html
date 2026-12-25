@@ -117,9 +117,111 @@ function svgPath(points,color='#64748b',dash=''){
  el.setAttribute('d',points.map((p,i)=>(i?'L':'M')+' '+(p.x+48)+' '+(p.y+48)).join(' '));
  el.setAttribute('fill','none');el.setAttribute('stroke',color);el.setAttribute('stroke-width','2.2');el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');if(dash)el.setAttribute('stroke-dasharray',dash);svg.appendChild(el);
 }
+function alignLayersToTop(layout){
+ const personNodes=(layout.children||[]).filter(n=>n.id&&n.id.startsWith('person:')).map(n=>({node:n,top:n.y||0,bottom:(n.y||0)+(n.height||0)})).sort((a,b)=>a.top-b.top);
+ const bands=[];
+ for(const item of personNodes){
+  const band=bands.find(b=>item.top<=b.maxBottom&&item.bottom>=b.minTop);
+  if(band){band.items.push(item);band.minTop=Math.min(band.minTop,item.top);band.maxBottom=Math.max(band.maxBottom,item.bottom);}
+  else bands.push({items:[item],minTop:item.top,maxBottom:item.bottom});
+ }
+ const deltas=new Map();
+ for(const band of bands){
+  for(const item of band.items){
+   const delta=band.minTop-item.top;
+   if(Math.abs(delta)>0.5){
+    deltas.set(item.node.id,{oldTop:item.top,oldBottom:item.bottom,delta});
+    item.node.y=band.minTop;
+   }
+  }
+ }
+ if(!deltas.size)return;
+ for(const edge of layout.edges||[]){
+  const srcShift=deltas.get(edge.sources?.[0]);
+  const tgtShift=deltas.get(edge.targets?.[0]);
+  for(const section of edge.sections||[]){
+   if(srcShift&&section.startPoint&&Math.abs(section.startPoint.y-srcShift.oldBottom)<=2){
+    section.startPoint={x:section.startPoint.x,y:section.startPoint.y+srcShift.delta};
+   }
+   if(tgtShift&&section.endPoint&&Math.abs(section.endPoint.y-tgtShift.oldTop)<=2){
+    section.endPoint={x:section.endPoint.x,y:section.endPoint.y+tgtShift.delta};
+   }
+  }
+ }
+}
+function segmentHitsRect(x1,y1,x2,y2,r,pad=6){
+ const minX=Math.min(x1,x2),maxX=Math.max(x1,x2),minY=Math.min(y1,y2),maxY=Math.max(y1,y2);
+ return maxX>=r.left-pad&&minX<=r.right+pad&&maxY>=r.top-pad&&minY<=r.bottom+pad;
+}
+function pathHitsAnyCard(points,ignoreIds,pad=6){
+ for(let i=0;i<points.length-1;i++){
+  const p1=points[i],p2=points[i+1];
+  for(const [id,r] of Object.entries(cardBounds)){
+   if(ignoreIds.includes(id))continue;
+   if(segmentHitsRect(p1.x,p1.y,p2.x,p2.y,r,pad))return true;
+  }
+ }
+ return false;
+}
+function horizontalSegmentsOverlap(x1,x2,y1,ox1,ox2,y2,tol){
+ if(Math.abs(y1-y2)>=tol)return false;
+ return Math.max(Math.min(x1,x2),Math.min(ox1,ox2))<=Math.min(Math.max(x1,x2),Math.max(ox1,ox2))+tol;
+}
+function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors){
+ const ignoreIds=[idA,idB];
+ if(a.right<=b.left||b.right<=a.left){
+  const left=a.right<=b.left?a:b,right=a.right<=b.left?b:a;
+  const y1=left.top+left.height/2,y2=right.top+right.height/2,mid=(left.right+right.left)/2;
+  const direct=[{x:left.right,y:y1},{x:mid,y:y1},{x:mid,y:y2},{x:right.left,y:y2}];
+  if(!pathHitsAnyCard(direct,ignoreIds,6)){
+   usedCorridors.push({x1:left.right,x2:mid,y:y1},{x1:mid,x2:right.left,y:y2});
+   return direct;
+  }
+  const spanMinX=left.right-6,spanMaxX=right.left+6;
+  const blockers=Object.entries(cardBounds).filter(([id,r])=>!ignoreIds.includes(id)&&r.right>=spanMinX&&r.left<=spanMaxX&&r.bottom>=Math.min(left.top,right.top)-20&&r.top<=Math.max(left.bottom,right.bottom)+20).map(([,r])=>r);
+  const minTop=blockers.length?Math.min(...blockers.map(r=>r.top)):Math.min(left.top,right.top);
+  const maxBottom=blockers.length?Math.max(...blockers.map(r=>r.bottom)):Math.max(left.bottom,right.bottom);
+  const stub=Math.min(18,Math.max(6,(right.left-left.right)/4));
+  const sx1=left.right+stub,sx2=right.left-stub;
+  const yRef=(y1+y2)/2;
+  const candidates=[];
+  for(let i=0;i<14;i++){
+   const up=minTop-16-i*14;if(up>=12)candidates.push(up);
+   candidates.push(maxBottom+16+i*14);
+  }
+  let bestPoints=null,bestScore=Infinity,bestY=yRef;
+  for(const cy of candidates){
+   const pts=[{x:left.right,y:y1},{x:sx1,y:y1},{x:sx1,y:cy},{x:sx2,y:cy},{x:sx2,y:y2},{x:right.left,y:y2}];
+   if(pathHitsAnyCard(pts,ignoreIds,6))continue;
+   let penalty=0;
+   for(const uc of usedCorridors){
+    if(horizontalSegmentsOverlap(sx1,sx2,cy,uc.x1,uc.x2,uc.y,10))penalty+=10000;
+   }
+   for(const seg of pcSegments){
+    if(Math.abs(seg.y1-seg.y2)<0.5){
+     if(horizontalSegmentsOverlap(sx1,sx2,cy,seg.x1,seg.x2,seg.y1,8))penalty+=500;
+    }else if(Math.abs(seg.x1-seg.x2)<0.5){
+     const syMin=Math.min(seg.y1,seg.y2),syMax=Math.max(seg.y1,seg.y2);
+     if(seg.x1>=sx1&&seg.x1<=sx2&&cy>=syMin&&cy<=syMax)penalty+=50;
+    }
+   }
+   const score=penalty+Math.abs(cy-yRef);
+   if(score<bestScore){bestScore=score;bestPoints=pts;bestY=cy;}
+  }
+  if(bestPoints){
+   usedCorridors.push({x1:sx1,x2:sx2,y:bestY});
+   return bestPoints;
+  }
+  return direct;
+ }
+ const left=a.centerX<=b.centerX?a:b,right=a.centerX<=b.centerX?b:a;
+ const x=Math.max(left.right,right.right)+22;
+ return [{x:left.right,y:left.centerY},{x,y:left.centerY},{x,y:right.centerY},{x:right.left,y:right.centerY}];
+}
 function drawElkEdges(layout){
  svg.replaceChildren();const NS='http://www.w3.org/2000/svg';
  const familyCenters=new Map();
+ const pcSegments=[];
  for(const node of layout.children||[]){
   if(node.id&&node.id.startsWith('family:'))familyCenters.set(node.id,{x:(node.x||0)+(node.width||0)/2,y:(node.y||0)+(node.height||0)/2});
  }
@@ -138,18 +240,18 @@ function drawElkEdges(layout){
     if(Math.abs(last.x-tgtCenter.x)>0.5&&Math.abs(last.y-tgtCenter.y)>0.5)points.push({x:last.x,y:tgtCenter.y});
     points.push(tgtCenter);
    }
+   for(let i=0;i<points.length-1;i++){
+    pcSegments.push({x1:points[i].x+48,y1:points[i].y+48,x2:points[i+1].x+48,y2:points[i+1].y+48});
+   }
    svgPath(points);
   }
  }
  // Spouse links remain independent of ELK's parent-child graph and generation ordering.
- const seen=new Set();
+ const seen=new Set();const usedCorridors=[];
  for(const person of people){
   if(!person.spouseId)continue;const a=cardBounds[person.id],b=cardBounds[person.spouseId];if(!a||!b)continue;
   const key=[person.id,person.spouseId].sort().join('|');if(seen.has(key))continue;seen.add(key);
-  let points;
-  if(a.right<=b.left){const y1=a.top+a.height/2,y2=b.top+b.height/2,mid=(a.right+b.left)/2;points=[{x:a.right,y:y1},{x:mid,y:y1},{x:mid,y:y2},{x:b.left,y:y2}];}
-  else if(b.right<=a.left){const y1=b.top+b.height/2,y2=a.top+a.height/2,mid=(b.right+a.left)/2;points=[{x:b.right,y:y1},{x:mid,y:y1},{x:mid,y:y2},{x:a.left,y:y2}];}
-  else {const left=a.centerX<=b.centerX?a:b,right=a.centerX<=b.centerX?b:a;const x= Math.max(left.right,right.right)+22;points=[{x:left.right,y:left.centerY},{x,y:left.centerY},{x,rightY:right.centerY},{x:right.left,y:right.centerY}].map(p=>({x:p.x,y:p.y??p.rightY}));}
+  const points=routeSpousePair(person.id,person.spouseId,a,b,pcSegments,usedCorridors);
   svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),'#db2777','6 5');
  }
 }
@@ -161,7 +263,7 @@ async function render(){
  // Let the browser calculate each card's true height before asking ELK to position it.
  await new Promise(resolve=>requestAnimationFrame(resolve));if(token!==layoutVersion)return;
  try{
-  const {graph,sizes}=buildElkGraph();const layout=await elk.layout(graph);if(token!==layoutVersion)return;lastElkLayout=layout;
+  const {graph,sizes}=buildElkGraph();const layout=await elk.layout(graph);if(token!==layoutVersion)return;alignLayersToTop(layout);lastElkLayout=layout;
   const nodeById=new Map((layout.children||[]).map(node=>[node.id,node]));
   for(const person of people){const node=nodeById.get('person:'+person.id);const card=cardById.get(person.id);if(!node||!card)continue;card.style.left=(node.x||0)+'px';card.style.top=(node.y||0)+'px';}
   const width=Math.max(600,Math.ceil(layout.width||600))+96,height=Math.max(400,Math.ceil(layout.height||400))+96;
