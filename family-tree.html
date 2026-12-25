@@ -302,8 +302,11 @@ function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors){
   const blockers=Object.entries(cardBounds).filter(([id,r])=>!ignoreIds.includes(id)&&r.right>=spanMinX&&r.left<=spanMaxX&&r.bottom>=Math.min(left.top,right.top)-20&&r.top<=Math.max(left.bottom,right.bottom)+20).map(([,r])=>r);
   const minTop=blockers.length?Math.min(...blockers.map(r=>r.top)):Math.min(left.top,right.top);
   const maxBottom=blockers.length?Math.max(...blockers.map(r=>r.bottom)):Math.max(left.bottom,right.bottom);
-  const stub=Math.min(18,Math.max(6,(right.left-left.right)/4));
-  const sx1=left.right+stub,sx2=right.left-stub;
+  const nearestLeft=blockers.filter(r=>r.left>left.right).reduce((m,r)=>Math.min(m,r.left-left.right),Infinity);
+  const nearestRight=blockers.filter(r=>r.right<right.left).reduce((m,r)=>Math.min(m,right.left-r.right),Infinity);
+  const leftStub=Number.isFinite(nearestLeft)?Math.min(18,Math.max(4,nearestLeft/2)):Math.min(18,Math.max(6,(right.left-left.right)/4));
+  const rightStub=Number.isFinite(nearestRight)?Math.min(18,Math.max(4,nearestRight/2)):Math.min(18,Math.max(6,(right.left-left.right)/4));
+  const sx1=left.right+leftStub,sx2=right.left-rightStub;
   const yRef=(y1+y2)/2;
   const candidates=[];
   for(let i=0;i<14;i++){
@@ -313,7 +316,7 @@ function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors){
   let bestPoints=null,bestScore=Infinity,bestY=yRef;
   for(const cy of candidates){
    const pts=[{x:left.right,y:y1},{x:sx1,y:y1},{x:sx1,y:cy},{x:sx2,y:cy},{x:sx2,y:y2},{x:right.left,y:y2}];
-   if(pathHitsAnyCard(pts,ignoreIds,6))continue;
+   if(pathHitsAnyCard(pts,ignoreIds,2))continue;
    let penalty=0;
    for(const uc of usedCorridors){
     if(horizontalSegmentsOverlap(sx1,sx2,cy,uc.x1,uc.x2,uc.y,10))penalty+=10000;
