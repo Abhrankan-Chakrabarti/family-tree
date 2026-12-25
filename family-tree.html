@@ -403,12 +403,15 @@ function segmentHitsRect(x1,y1,x2,y2,r,pad=6){
  const minX=Math.min(x1,x2),maxX=Math.max(x1,x2),minY=Math.min(y1,y2),maxY=Math.max(y1,y2);
  return maxX>=r.left-pad&&minX<=r.right+pad&&maxY>=r.top-pad&&minY<=r.bottom+pad;
 }
-function pathHitsAnyCard(points,ignoreIds,pad=6){
+function pathHitsAnyCard(points,ignoreIds,pad=6,entries=null){
+ const list=entries||Object.entries(cardBounds);
  for(let i=0;i<points.length-1;i++){
   const p1=points[i],p2=points[i+1];
-  for(const [id,r] of Object.entries(cardBounds)){
+  const minX=Math.min(p1.x,p2.x),maxX=Math.max(p1.x,p2.x),minY=Math.min(p1.y,p2.y),maxY=Math.max(p1.y,p2.y);
+  for(let j=0;j<list.length;j++){
+   const [id,r]=list[j];
    if(ignoreIds.includes(id))continue;
-   if(segmentHitsRect(p1.x,p1.y,p2.x,p2.y,r,pad))return true;
+   if(maxX>=r.left-pad&&minX<=r.right+pad&&maxY>=r.top-pad&&minY<=r.bottom+pad)return true;
   }
  }
  return false;
@@ -417,18 +420,21 @@ function horizontalSegmentsOverlap(x1,x2,y1,ox1,ox2,y2,tol){
  if(Math.abs(y1-y2)>=tol)return false;
  return Math.max(Math.min(x1,x2),Math.min(ox1,ox2))<=Math.min(Math.max(x1,x2),Math.max(ox1,ox2))+tol;
 }
-function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors){
+function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors,cardEntries=null){
  const ignoreIds=[idA,idB];
+ const entries=cardEntries||Object.entries(cardBounds);
  if(a.right<=b.left||b.right<=a.left){
   const left=a.right<=b.left?a:b,right=a.right<=b.left?b:a;
   const y1=left.top+left.height/2,y2=right.top+right.height/2,mid=(left.right+right.left)/2;
   const direct=[{x:left.right,y:y1},{x:mid,y:y1},{x:mid,y:y2},{x:right.left,y:y2}];
-  if(!pathHitsAnyCard(direct,ignoreIds,6)){
+  const spanMinX=left.right-6,spanMaxX=right.left+6;
+  const horizCards=entries.filter(([id,r])=>id!==idA&&id!==idB&&r.right>=spanMinX&&r.left<=spanMaxX);
+  if(!pathHitsAnyCard(direct,ignoreIds,6,horizCards)){
    usedCorridors.push({x1:left.right,x2:mid,y:y1},{x1:mid,x2:right.left,y:y2});
    return direct;
   }
-  const spanMinX=left.right-6,spanMaxX=right.left+6;
-  const blockers=Object.entries(cardBounds).filter(([id,r])=>!ignoreIds.includes(id)&&r.right>=spanMinX&&r.left<=spanMaxX&&r.bottom>=Math.min(left.top,right.top)-20&&r.top<=Math.max(left.bottom,right.bottom)+20).map(([,r])=>r);
+  const minBandTop=Math.min(left.top,right.top)-20,maxBandBottom=Math.max(left.bottom,right.bottom)+20;
+  const blockers=horizCards.filter(([,r])=>r.bottom>=minBandTop&&r.top<=maxBandBottom).map(([,r])=>r);
   const minTop=blockers.length?Math.min(...blockers.map(r=>r.top)):Math.min(left.top,right.top);
   const maxBottom=blockers.length?Math.max(...blockers.map(r=>r.bottom)):Math.max(left.bottom,right.bottom);
   const nearestLeft=blockers.filter(r=>r.left>left.right).reduce((m,r)=>Math.min(m,r.left-left.right),Infinity);
@@ -442,21 +448,29 @@ function routeSpousePair(idA,idB,a,b,pcSegments,usedCorridors){
    const up=minTop-16-i*14;if(up>=12)candidates.push(up);
    candidates.push(maxBottom+16+i*14);
   }
+  const relevantCorridors=usedCorridors.filter(uc=>Math.max(sx1,Math.min(uc.x1,uc.x2))<=Math.min(sx2,Math.max(uc.x1,uc.x2))+10);
+  const pcHoriz=[],pcVert=[];
+  for(let i=0;i<pcSegments.length;i++){
+   const seg=pcSegments[i];
+   if(Math.abs(seg.y1-seg.y2)<0.5){
+    if(Math.max(sx1,Math.min(seg.x1,seg.x2))<=Math.min(sx2,Math.max(seg.x1,seg.x2))+8)pcHoriz.push(seg);
+   }else if(Math.abs(seg.x1-seg.x2)<0.5&&seg.x1>=sx1&&seg.x1<=sx2){
+    pcVert.push({yMin:Math.min(seg.y1,seg.y2),yMax:Math.max(seg.y1,seg.y2)});
+   }
+  }
   let bestPoints=null,bestScore=Infinity,bestY=yRef;
   for(const cy of candidates){
    const pts=[{x:left.right,y:y1},{x:sx1,y:y1},{x:sx1,y:cy},{x:sx2,y:cy},{x:sx2,y:y2},{x:right.left,y:y2}];
-   if(pathHitsAnyCard(pts,ignoreIds,2))continue;
+   if(pathHitsAnyCard(pts,ignoreIds,2,horizCards))continue;
    let penalty=0;
-   for(const uc of usedCorridors){
-    if(horizontalSegmentsOverlap(sx1,sx2,cy,uc.x1,uc.x2,uc.y,10))penalty+=10000;
+   for(let i=0;i<relevantCorridors.length;i++){
+    if(Math.abs(cy-relevantCorridors[i].y)<10)penalty+=10000;
    }
-   for(const seg of pcSegments){
-    if(Math.abs(seg.y1-seg.y2)<0.5){
-     if(horizontalSegmentsOverlap(sx1,sx2,cy,seg.x1,seg.x2,seg.y1,8))penalty+=500;
-    }else if(Math.abs(seg.x1-seg.x2)<0.5){
-     const syMin=Math.min(seg.y1,seg.y2),syMax=Math.max(seg.y1,seg.y2);
-     if(seg.x1>=sx1&&seg.x1<=sx2&&cy>=syMin&&cy<=syMax)penalty+=50;
-    }
+   for(let i=0;i<pcHoriz.length;i++){
+    if(Math.abs(cy-pcHoriz[i].y1)<8)penalty+=500;
+   }
+   for(let i=0;i<pcVert.length;i++){
+    if(cy>=pcVert[i].yMin&&cy<=pcVert[i].yMax)penalty+=50;
    }
    const score=penalty+Math.abs(cy-yRef);
    if(score<bestScore){bestScore=score;bestPoints=pts;bestY=cy;}
@@ -529,7 +543,7 @@ function drawElkEdges(layout){
   }
  }
  // Spouse links remain independent of ELK's parent-child graph and generation ordering.
- const seen=new Set();const usedCorridors=[];
+ const seen=new Set();const usedCorridors=[];const cardEntries=Object.entries(cardBounds);
  for(const person of people){
   for(const rel of person.spouses||[]){
    const spId=rel.personId;
@@ -537,7 +551,7 @@ function drawElkEdges(layout){
    const a=cardBounds[person.id],b=cardBounds[spId];if(!a||!b)continue;
    const key=[person.id,spId].sort().join('|');if(seen.has(key))continue;seen.add(key);
    const style=getSpouseEdgeStyle(rel.type);
-   const points=routeSpousePair(person.id,spId,a,b,pcSegments,usedCorridors);
+   const points=routeSpousePair(person.id,spId,a,b,pcSegments,usedCorridors,cardEntries);
    svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),style.color,style.dash);
   }
  }
