@@ -60,22 +60,96 @@ const $=id=>document.getElementById(id);
 const form=$('personForm'),viewport=$('treeViewport'),zoomLayer=$('zoomLayer'),wrapper=$('treeWrapper'),container=$('generationsContainer'),svg=$('connectionsSvg');
 let people=loadPeople(),zoomScale=1,cardBounds={},layoutVersion=0,lastElkLayout=null;
 function loadPeople(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?normalizePeople(v):[]}catch{return []}}
-function normalizePeople(input){const seen=new Set();return input.filter(p=>p&&typeof p==='object'&&p.id!==undefined&&p.id!==null&&String(p.id)!=='').map(p=>{const rec={id:String(p.id),name:String(p.name??'').trim(),birth:String(p.birth??'').trim(),gender:['M','F','U'].includes(p.gender)?p.gender:'U',fatherId:p.fatherId?String(p.fatherId):'',motherId:p.motherId?String(p.motherId):'',spouseId:p.spouseId?String(p.spouseId):'',notes:String(p.notes??'').replace(/\r\n/g,'\n').replace(/\r/g,'\n').trim()};if(p.gedcomName&&String(p.gedcomName).trim())rec.gedcomName=String(p.gedcomName).trim();if(p.pedigree&&String(p.pedigree).trim())rec.pedigree=String(p.pedigree).trim().toLowerCase();if(p.adopted)rec.adopted=true;if(p.adopDate&&String(p.adopDate).trim())rec.adopDate=String(p.adopDate).trim();return rec}).filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true})}
+const PARENT_ROLES=['father','mother','parent'];
+const PARENT_TYPES=['biological','adoptive','step','foster'];
+const SPOUSE_TYPES=['marriage','partner','divorced'];
+function normalizeParentType(value){
+ const v=String(value||'').trim().toLowerCase();
+ if(v==='adopted'||v==='adoptive')return 'adoptive';
+ if(v==='step')return 'step';
+ if(v==='foster')return 'foster';
+ return 'biological';
+}
+function pediToParentType(pedi,adopted=false){
+ if(pedi)return normalizeParentType(pedi);
+ return adopted?'adoptive':'biological';
+}
+function parentTypeToPedi(type){
+ if(type==='adoptive')return 'adopted';
+ if(type==='foster')return 'foster';
+ if(type==='step')return 'step';
+ return 'birth';
+}
+function normalizeParents(p){
+ const seen=new Set();const out=[];
+ if(Array.isArray(p.parents)){
+  for(const item of p.parents){
+   if(!item||typeof item!=='object')continue;
+   const personId=item.personId?String(item.personId):'';
+   if(!personId||seen.has(personId))continue;
+   seen.add(personId);
+   const role=PARENT_ROLES.includes(String(item.role||'').toLowerCase())?String(item.role).toLowerCase():'parent';
+   const type=normalizeParentType(item.type);
+   out.push({personId,role,type});
+  }
+  return out;
+ }
+ const inferredType=pediToParentType(p.pedigree,!!p.adopted);
+ if(p.fatherId){const id=String(p.fatherId);seen.add(id);out.push({personId:id,role:'father',type:inferredType});}
+ if(p.motherId){const id=String(p.motherId);if(!seen.has(id)){seen.add(id);out.push({personId:id,role:'mother',type:inferredType});}}
+ return out;
+}
+function normalizeSpouses(p){
+ const seen=new Set();const out=[];
+ if(Array.isArray(p.spouses)){
+  for(const item of p.spouses){
+   if(!item||typeof item!=='object')continue;
+   const personId=item.personId?String(item.personId):'';
+   if(!personId||seen.has(personId))continue;
+   seen.add(personId);
+   const t=String(item.type||'').trim().toLowerCase();
+   const type=SPOUSE_TYPES.includes(t)?t:'marriage';
+   out.push({personId,type});
+  }
+  return out;
+ }
+ if(p.spouseId){const id=String(p.spouseId);out.push({personId:id,type:'marriage'});}
+ return out;
+}
+function syncLegacyFields(person){
+ const parents=Array.isArray(person.parents)?person.parents:[];
+ const spouses=Array.isArray(person.spouses)?person.spouses:[];
+ const father=parents.find(x=>x.role==='father');
+ const mother=parents.find(x=>x.role==='mother');
+ person.fatherId=father?father.personId:'';
+ person.motherId=mother?mother.personId:'';
+ person.spouseId=spouses.length?spouses[0].personId:'';
+ return person;
+}
+function normalizePeople(input){const seen=new Set();return input.filter(p=>p&&typeof p==='object'&&p.id!==undefined&&p.id!==null&&String(p.id)!=='').map(p=>{const rec={id:String(p.id),name:String(p.name??'').trim(),birth:String(p.birth??'').trim(),gender:['M','F','U'].includes(p.gender)?p.gender:'U',parents:normalizeParents(p),spouses:normalizeSpouses(p),fatherId:'',motherId:'',spouseId:'',notes:String(p.notes??'').replace(/\r\n/g,'\n').replace(/\r/g,'\n').trim()};if(p.gedcomName&&String(p.gedcomName).trim())rec.gedcomName=String(p.gedcomName).trim();if(p.pedigree&&String(p.pedigree).trim())rec.pedigree=String(p.pedigree).trim().toLowerCase();if(p.adopted)rec.adopted=true;if(p.adopDate&&String(p.adopDate).trim())rec.adopDate=String(p.adopDate).trim();return syncLegacyFields(rec)}).filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true})}
 function displayName(p){return p&&p.name?p.name:'(Unnamed Relative)'}
 function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(people))}catch(e){alert('Could not save to browser storage: '+e.message)}render()}
 function downloadFile(content,filename,mime){const blob=new Blob([content],{type:mime});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function renderDropdowns(excludeId=''){for(const id of ['fatherId','motherId','spouseId']){const select=$(id);select.replaceChildren(new Option('-- None --',''));people.forEach(p=>{if(p.id===excludeId)return;if(id==='fatherId'&&p.gender==='F')return;if(id==='motherId'&&p.gender==='M')return;select.add(new Option(`${displayName(p)}${p.birth?' ('+p.birth+')':''}`,p.id))})}}
-function getGeneration(person,memo=new Map(),visiting=new Set()) {if(memo.has(person.id))return memo.get(person.id);if(visiting.has(person.id))return 0;visiting.add(person.id);const f=people.find(p=>p.id===person.fatherId),m=people.find(p=>p.id===person.motherId);const value=Math.max(f?getGeneration(f,memo,visiting)+1:0,m?getGeneration(m,memo,visiting)+1:0);visiting.delete(person.id);memo.set(person.id,value);return value}
+function getGeneration(person,memo=new Map(),visiting=new Set()) {if(memo.has(person.id))return memo.get(person.id);if(visiting.has(person.id))return 0;visiting.add(person.id);let value=0;for(const rel of person.parents||[]){const parent=people.find(p=>p.id===rel.personId);if(parent)value=Math.max(value,getGeneration(parent,memo,visiting)+1);}visiting.delete(person.id);memo.set(person.id,value);return value}
 function makeInfo(card,label,value,className=''){if(!value)return;const p=document.createElement('p');if(className)p.className=className;const strong=document.createElement('strong');strong.textContent=label+': ';p.append(strong,document.createTextNode(value));card.appendChild(p)}
+function formatRelList(rels,defaultType){return rels.map(r=>{const t=people.find(p=>p.id===r.personId);if(!t)return '';return r.type&&r.type!==defaultType?`${displayName(t)} (${r.type})`:displayName(t)}).filter(Boolean).join(', ')}
 function createPersonCard(person,editingId){
  const card=document.createElement('article');
  card.className='card'+(person.gender==='F'?' female':'')+(editingId===person.id?' editing':'');
  card.dataset.id=person.id;
  card.style.position='absolute';card.style.left='48px';card.style.top='48px';
  const h=document.createElement('h3');h.className=person.name?'':'unnamed';h.textContent=displayName(person);card.appendChild(h);
- const father=people.find(p=>p.id===person.fatherId),mother=people.find(p=>p.id===person.motherId),spouse=people.find(p=>p.id===person.spouseId);
- makeInfo(card,'Born',person.birth);makeInfo(card,'Father',father?displayName(father):'');makeInfo(card,'Mother',mother?displayName(mother):'');makeInfo(card,'Spouse',spouse?displayName(spouse):'');makeInfo(card,'Notes',person.notes,'notes');
+ const fathers=(person.parents||[]).filter(r=>r.role==='father');
+ const mothers=(person.parents||[]).filter(r=>r.role==='mother');
+ const otherParents=(person.parents||[]).filter(r=>r.role!=='father'&&r.role!=='mother');
+ makeInfo(card,'Born',person.birth);
+ makeInfo(card,fathers.length>1?'Fathers':'Father',formatRelList(fathers,'biological'));
+ makeInfo(card,mothers.length>1?'Mothers':'Mother',formatRelList(mothers,'biological'));
+ makeInfo(card,otherParents.length>1?'Parents':'Parent',formatRelList(otherParents,'biological'));
+ makeInfo(card,(person.spouses||[]).length>1?'Spouses':'Spouse',formatRelList(person.spouses||[],'marriage'));
+ makeInfo(card,'Notes',person.notes,'notes');
  const actions=document.createElement('div');actions.className='card-actions';
  const edit=document.createElement('button');edit.className='edit-btn';edit.textContent='Edit';edit.addEventListener('click',()=>startEdit(person.id));
  const remove=document.createElement('button');remove.textContent='Remove';remove.addEventListener('click',()=>deletePerson(person.id));
@@ -84,22 +158,21 @@ function createPersonCard(person,editingId){
 function buildElkGraph(){
  const nodes=[...container.querySelectorAll('.card[data-id]')];
  const sizes=new Map(nodes.map(card=>[card.dataset.id,{width:Math.ceil(card.offsetWidth||CARD_W),height:Math.ceil(card.offsetHeight||150)}]));
+ const byId=new Map(people.map(p=>[p.id,p]));
  const children=people.map(p=>{const z=sizes.get(p.id);return{id:'person:'+p.id,width:z.width,height:z.height}});
  const familyGroups=new Map();
  for(const child of people){
-  const father=people.some(p=>p.id===child.fatherId)?child.fatherId:'';
-  const mother=people.some(p=>p.id===child.motherId)?child.motherId:'';
-  if(!father&&!mother)continue;
-  const key=JSON.stringify([father,mother]);
-  if(!familyGroups.has(key))familyGroups.set(key,{father,mother,children:[]});
+  const parentIds=[...new Set((child.parents||[]).map(r=>r.personId).filter(id=>byId.has(id)))].sort();
+  if(!parentIds.length)continue;
+  const key=JSON.stringify(parentIds);
+  if(!familyGroups.has(key))familyGroups.set(key,{parentIds,children:[]});
   familyGroups.get(key).children.push(child.id);
  }
  const edges=[];let familyIndex=0;
  for(const family of familyGroups.values()){
   const familyId='family:'+familyIndex++;
   children.push({id:familyId,width:10,height:10,layoutOptions:{'elk.portConstraints':'FIXED_ORDER'}});
-  if(family.father)edges.push({id:'parent:'+family.father+':'+familyId,sources:['person:'+family.father],targets:[familyId]});
-  if(family.mother)edges.push({id:'parent:'+family.mother+':'+familyId,sources:['person:'+family.mother],targets:[familyId]});
+  for(const parentId of family.parentIds)edges.push({id:'parent:'+parentId+':'+familyId,sources:['person:'+parentId],targets:[familyId]});
   for(const childId of family.children)edges.push({id:'child:'+familyId+':'+childId,sources:[familyId],targets:['person:'+childId]});
  }
  return {graph:{id:'family-tree-root',layoutOptions:{
@@ -249,10 +322,14 @@ function drawElkEdges(layout){
  // Spouse links remain independent of ELK's parent-child graph and generation ordering.
  const seen=new Set();const usedCorridors=[];
  for(const person of people){
-  if(!person.spouseId)continue;const a=cardBounds[person.id],b=cardBounds[person.spouseId];if(!a||!b)continue;
-  const key=[person.id,person.spouseId].sort().join('|');if(seen.has(key))continue;seen.add(key);
-  const points=routeSpousePair(person.id,person.spouseId,a,b,pcSegments,usedCorridors);
-  svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),'#db2777','6 5');
+  for(const rel of person.spouses||[]){
+   const spId=rel.personId;
+   if(!spId)continue;
+   const a=cardBounds[person.id],b=cardBounds[spId];if(!a||!b)continue;
+   const key=[person.id,spId].sort().join('|');if(seen.has(key))continue;seen.add(key);
+   const points=routeSpousePair(person.id,spId,a,b,pcSegments,usedCorridors);
+   svgPath(points.map(p=>({x:p.x-48,y:p.y-48})),'#db2777','6 5');
+  }
  }
 }
 async function render(){
@@ -283,8 +360,56 @@ function measureCards(){const wr=wrapper.getBoundingClientRect();document.queryS
 function updateCanvasSize(){const maxRight=Math.max(600,...Object.values(cardBounds).map(b=>b.right))+48;const maxBottom=Math.max(400,...Object.values(cardBounds).map(b=>b.bottom))+80;const width=Math.max(maxRight,parseFloat(wrapper.style.width)||0),height=Math.max(maxBottom,parseFloat(wrapper.style.height)||0);wrapper.style.width=width+'px';wrapper.style.height=height+'px';svg.setAttribute('width',width);svg.setAttribute('height',height);svg.setAttribute('viewBox',`0 0 ${width} ${height}`);zoomLayer.style.width=(width*zoomScale)+'px';zoomLayer.style.height=(height*zoomScale)+'px'}
 function startEdit(id){const p=people.find(x=>x.id===id);if(!p)return;$('editId').value=p.id;$('formModeLabel').textContent='Editing: '+displayName(p);$('submitBtn').textContent='Save Changes';$('cancelEditBtn').hidden=false;$('name').value=p.name;$('birth').value=p.birth;$('gender').value=p.gender;renderDropdowns(p.id);$('fatherId').value=p.fatherId;$('motherId').value=p.motherId;$('spouseId').value=p.spouseId;$('notes').value=p.notes;render();$('name').focus()}
 function cancelEdit(){ $('editId').value='';$('formModeLabel').textContent='Add New Person';$('submitBtn').textContent='+ Add Person';$('cancelEditBtn').hidden=true;form.reset();render() }
-form.addEventListener('submit',e=>{e.preventDefault();const editId=$('editId').value;const data={name:$('name').value.trim(),birth:$('birth').value.trim(),gender:$('gender').value,fatherId:$('fatherId').value,motherId:$('motherId').value,spouseId:$('spouseId').value,notes:$('notes').value.trim()};if(editId && (data.fatherId===editId||data.motherId===editId||data.spouseId===editId)){alert('A person cannot be their own parent or spouse.');return}if(data.fatherId&&data.fatherId===data.motherId){alert('Father and mother cannot be the same person.');return}if(editId){const existing=people.find(p=>p.id===editId);if(!existing)return;const oldSpouse=people.find(p=>p.id===existing.spouseId);if(oldSpouse&&oldSpouse.spouseId===editId&&existing.spouseId!==data.spouseId)oldSpouse.spouseId='';Object.assign(existing,data);const newSpouse=people.find(p=>p.id===data.spouseId);if(newSpouse)newSpouse.spouseId=editId;cancelEdit()}else{const id='I'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);const spouse=people.find(p=>p.id===data.spouseId);if(spouse)spouse.spouseId=id;people.push({id,...data});form.reset()}save()});
-function deletePerson(id){if(!confirm('Remove this person? References to them will be cleared.'))return;if($('editId').value===id)cancelEdit();people=people.filter(p=>p.id!==id).map(p=>({...p,fatherId:p.fatherId===id?'':p.fatherId,motherId:p.motherId===id?'':p.motherId,spouseId:p.spouseId===id?'':p.spouseId}));save()}
+function upsertSpouse(person,spouseId,type='marriage'){
+ if(!person||!spouseId||person.id===spouseId)return;
+ if(!Array.isArray(person.spouses))person.spouses=[];
+ if(!person.spouses.some(s=>s.personId===spouseId))person.spouses.push({personId:spouseId,type});
+ syncLegacyFields(person);
+}
+function removeSpouse(person,spouseId){
+ if(!person||!Array.isArray(person.spouses))return;
+ person.spouses=person.spouses.filter(s=>s.personId!==spouseId);
+ syncLegacyFields(person);
+}
+form.addEventListener('submit',e=>{
+ e.preventDefault();
+ const editId=$('editId').value;
+ const name=$('name').value.trim(),birth=$('birth').value.trim(),gender=$('gender').value,fatherId=$('fatherId').value,motherId=$('motherId').value,spouseId=$('spouseId').value,notes=$('notes').value.trim();
+ if(editId && (fatherId===editId||motherId===editId||spouseId===editId)){alert('A person cannot be their own parent or spouse.');return}
+ if(fatherId&&fatherId===motherId){alert('Father and mother cannot be the same person.');return}
+ if(editId){
+  const existing=people.find(p=>p.id===editId);if(!existing)return;
+  const prevPrimaryFather=existing.fatherId,prevPrimaryMother=existing.motherId,prevPrimarySpouse=existing.spouseId;
+  // Preserve any additional (non-primary) parents while updating the primary father/mother slots
+  const extraParents=(existing.parents||[]).filter(r=>!(r.role==='father'&&r.personId===prevPrimaryFather)&&!(r.role==='mother'&&r.personId===prevPrimaryMother));
+  const nextParents=[];
+  if(fatherId){const prev=existing.parents.find(r=>r.personId===fatherId);nextParents.push({personId:fatherId,role:'father',type:prev?prev.type:'biological'});}
+  if(motherId){const prev=existing.parents.find(r=>r.personId===motherId);nextParents.push({personId:motherId,role:'mother',type:prev?prev.type:'biological'});}
+  for(const r of extraParents){if(!nextParents.some(x=>x.personId===r.personId))nextParents.push(r);}
+  // Preserve any additional spouses while updating the primary spouse slot
+  if(prevPrimarySpouse&&prevPrimarySpouse!==spouseId){
+   removeSpouse(existing,prevPrimarySpouse);
+   const oldSpouse=people.find(p=>p.id===prevPrimarySpouse);if(oldSpouse)removeSpouse(oldSpouse,editId);
+  }
+  const restSpouses=(existing.spouses||[]).filter(s=>s.personId!==spouseId);
+  existing.spouses=spouseId?[{personId:spouseId,type:(existing.spouses.find(s=>s.personId===spouseId)?.type||'marriage')},...restSpouses]:restSpouses;
+  existing.name=name;existing.birth=birth;existing.gender=gender;existing.notes=notes;existing.parents=nextParents;
+  syncLegacyFields(existing);
+  if(spouseId){const newSpouse=people.find(p=>p.id===spouseId);if(newSpouse)upsertSpouse(newSpouse,editId);}
+  cancelEdit();
+ }else{
+  const id='I'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  const parents=[];
+  if(fatherId)parents.push({personId:fatherId,role:'father',type:'biological'});
+  if(motherId)parents.push({personId:motherId,role:'mother',type:'biological'});
+  const spouses=spouseId?[{personId:spouseId,type:'marriage'}]:[];
+  const rec=syncLegacyFields({id,name,birth,gender,parents,spouses,fatherId:'',motherId:'',spouseId:'',notes});
+  if(spouseId){const spouse=people.find(p=>p.id===spouseId);if(spouse)upsertSpouse(spouse,id);}
+  people.push(rec);form.reset();
+ }
+ save();
+});
+function deletePerson(id){if(!confirm('Remove this person? References to them will be cleared.'))return;if($('editId').value===id)cancelEdit();people=people.filter(p=>p.id!==id).map(p=>{p.parents=(p.parents||[]).filter(r=>r.personId!==id);p.spouses=(p.spouses||[]).filter(s=>s.personId!==id);return syncLegacyFields(p);});save()}
 function clearTree(){if(!confirm('Delete all people in this tree? This cannot be undone unless you have a backup.'))return;people=[];cancelEdit();save()}
 function importJSON(event){const file=event.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const parsed=JSON.parse(reader.result);if(!Array.isArray(parsed))throw new Error('Expected an array of person records.');const normalized=normalizePeople(parsed);if(!normalized.length)throw new Error('No valid records with IDs were found.');if(!confirm(`Replace the current tree with ${normalized.length} people?`))return;people=normalized;cancelEdit();save();alert(`Imported ${people.length} people.`)}catch(err){alert('JSON import failed: '+err.message)}finally{event.target.value=''}};reader.onerror=()=>{alert('Could not read the selected file.');event.target.value=''};reader.readAsText(file)}
 function exportJSON(){downloadFile(JSON.stringify(people,null,2),'family-tree-backup.json','application/json;charset=utf-8')}
@@ -314,24 +439,44 @@ function buildCanonicalFamilies(list){
   const k1=keyOf(husb,wife),k2=keyOf(wife,husb);
   if(fams.has(k1))return fams.get(k1);
   if(husb&&wife&&fams.has(k2))return fams.get(k2);
-  const f={husb:husb||'',wife:wife||'',children:[]};
+  const f={husb:husb||'',wife:wife||'',children:[],childPedis:{}};
   fams.set(k1,f);
   return f;
  };
  for(const p of list){
-  const fId=p.fatherId&&byId.has(p.fatherId)?p.fatherId:'';
-  const mId=p.motherId&&byId.has(p.motherId)?p.motherId:'';
-  if(fId||mId){
+  const parents=(p.parents||[]).filter(r=>byId.has(r.personId));
+  if(!parents.length)continue;
+  // Group father/mother pairs; if there are multiple parents of the same role or 3+ parents,
+  // emit one FAM per (father/bio vs adoptive/step) pair or pair up cleanly without losing any parent.
+  const fathers=parents.filter(r=>r.role==='father');
+  const mothers=parents.filter(r=>r.role==='mother');
+  const others=parents.filter(r=>r.role!=='father'&&r.role!=='mother');
+  const added=[];
+  const addLink=(fRel,mRel)=>{
+   const fId=fRel?fRel.personId:'',mId=mRel?mRel.personId:'';
+   if(!fId&&!mId)return;
    const fam=ensureFam(fId,mId);
    if(!fam.children.includes(p.id))fam.children.push(p.id);
+   const type=(fRel&&fRel.type)||(mRel&&mRel.type)||'biological';
+   if(type!=='biological'||p.pedigree)fam.childPedis[p.id]=p.pedigree&&p.pedigree!=='birth'?p.pedigree:parentTypeToPedi(type);
+   added.push(fId,mId);
+  };
+  const maxPairs=Math.max(fathers.length,mothers.length);
+  for(let i=0;i<maxPairs;i++)addLink(fathers[i]||null,mothers[i]||null);
+  for(const o of others){
+   const person=byId.get(o.personId);
+   if(person?.gender==='F')addLink(null,o);
+   else addLink(o,null);
   }
  }
  for(const p of list){
-  if(!p.spouseId||!byId.has(p.spouseId))continue;
-  const sp=byId.get(p.spouseId);
-  let husb=p.id,wife=sp.id;
-  if(p.gender==='F'||sp.gender==='M'){husb=sp.id;wife=p.id;}
-  ensureFam(husb,wife);
+  for(const rel of p.spouses||[]){
+   if(!rel.personId||!byId.has(rel.personId))continue;
+   const sp=byId.get(rel.personId);
+   let husb=p.id,wife=sp.id;
+   if(p.gender==='F'||sp.gender==='M'){husb=sp.id;wife=p.id;}
+   ensureFam(husb,wife);
+  }
  }
  return [...fams.values()];
 }
@@ -348,7 +493,7 @@ function parseGEDCOM(text){
    subtag='';currentFamc='';
    if(tag==='INDI'&&pointer){
     type='INDI';
-    record=individuals[pointer]={id:pointer,name:'',birth:'',gender:'U',fatherId:'',motherId:'',spouseId:'',notes:''};
+    record=individuals[pointer]={id:pointer,name:'',birth:'',gender:'U',parents:[],spouses:[],fatherId:'',motherId:'',spouseId:'',notes:''};
     meta[pointer]={famcPedigree:{},adopted:false,adopDate:'',adopFamc:''};
    }else if(tag==='FAM'&&pointer){
     type='FAM';
@@ -381,22 +526,29 @@ function parseGEDCOM(text){
  }
  Object.entries(families).forEach(([famId,f])=>{
   if(f.husb&&f.wife&&individuals[f.husb]&&individuals[f.wife]){
-   individuals[f.husb].spouseId=f.wife;
-   individuals[f.wife].spouseId=f.husb;
+   const h=individuals[f.husb],w=individuals[f.wife];
+   if(!h.spouses.some(s=>s.personId===f.wife))h.spouses.push({personId:f.wife,type:'marriage'});
+   if(!w.spouses.some(s=>s.personId===f.husb))w.spouses.push({personId:f.husb,type:'marriage'});
   }
   f.chil.forEach(id=>{
    const child=individuals[id];if(!child)return;
-   if(f.husb)child.fatherId=f.husb;
-   if(f.wife)child.motherId=f.wife;
    const m=meta[id];
-   const pedi=m?.famcPedigree[famId];
-   if(pedi)child.pedigree=pedi;
+   const pedi=m?.famcPedigree[famId]||'';
+   const relType=pediToParentType(pedi,!!(m?.adopted&&m?.adopFamc===famId));
+   if(f.husb&&individuals[f.husb]&&!child.parents.some(r=>r.personId===f.husb)){
+    child.parents.push({personId:f.husb,role:'father',type:relType});
+   }
+   if(f.wife&&individuals[f.wife]&&!child.parents.some(r=>r.personId===f.wife)){
+    child.parents.push({personId:f.wife,role:'mother',type:relType});
+   }
+   if(pedi&&!child.pedigree)child.pedigree=pedi;
   });
  });
  Object.entries(meta).forEach(([id,m])=>{
   const p=individuals[id];if(!p)return;
   if(m.adopted)p.adopted=true;
   if(m.adopDate)p.adopDate=m.adopDate;
+  syncLegacyFields(p);
  });
  return Object.values(individuals);
 }
@@ -408,7 +560,7 @@ function serializeGEDCOM(list){
  fams.forEach((f,i)=>{
   const fid=`@F${i+1}@`;famIdMap.set(f,fid);
   for(const sp of [f.husb,f.wife]){if(sp){if(!famsByPerson.has(sp))famsByPerson.set(sp,[]);famsByPerson.get(sp).push(fid);}}
-  for(const cid of f.children){if(!famcByPerson.has(cid))famcByPerson.set(cid,[]);famcByPerson.get(cid).push(fid);}
+  for(const cid of f.children){if(!famcByPerson.has(cid))famcByPerson.set(cid,[]);famcByPerson.get(cid).push({fid,pedi:f.childPedis[cid]||''});}
  });
  let ged='0 HEAD\n1 SOUR OfflineFamilyTreeBuilder\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n';
  list.forEach(p=>{
@@ -423,16 +575,17 @@ function serializeGEDCOM(list){
    for(let i=1;i<noteLines.length;i++)ged+=`2 CONT${noteLines[i]?' '+noteLines[i]:''}\n`;
   }
   const famcList=famcByPerson.get(p.id)||[];
-  for(const fid of famcList){
-   ged+=`1 FAMC ${fid}\n`;
-   if(p.pedigree)ged+=`2 PEDI ${p.pedigree}\n`;
+  for(const entry of famcList){
+   ged+=`1 FAMC ${entry.fid}\n`;
+   const pedi=entry.pedi||p.pedigree||'';
+   if(pedi)ged+=`2 PEDI ${pedi}\n`;
   }
   const famsList=famsByPerson.get(p.id)||[];
   for(const fid of famsList)ged+=`1 FAMS ${fid}\n`;
   if(p.adopted||p.adopDate){
    ged+=`1 ADOP\n`;
    if(p.adopDate)ged+=`2 DATE ${p.adopDate}\n`;
-   if(famcList.length)ged+=`2 FAMC ${famcList[0]}\n`;
+   if(famcList.length)ged+=`2 FAMC ${famcList[0].fid}\n`;
   }
  });
  fams.forEach(f=>{
