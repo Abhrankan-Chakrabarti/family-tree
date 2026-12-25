@@ -58,11 +58,11 @@ const ELK_WORKER_URL=new URL('./elk-worker.min.js',window.location.href).href;
 const elk=new ELK({workerUrl:ELK_WORKER_URL});
 const $=id=>document.getElementById(id);
 const form=$('personForm'),viewport=$('treeViewport'),zoomLayer=$('zoomLayer'),wrapper=$('treeWrapper'),container=$('generationsContainer'),svg=$('connectionsSvg');
-let people=loadPeople(),zoomScale=1,cardBounds={},layoutVersion=0,lastElkLayout=null;
-function loadPeople(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?normalizePeople(v):[]}catch{return []}}
 const PARENT_ROLES=['father','mother','parent'];
 const PARENT_TYPES=['biological','adoptive','step','foster'];
 const SPOUSE_TYPES=['marriage','partner','divorced'];
+let people=loadPeople(),zoomScale=1,cardBounds={},layoutVersion=0,lastElkLayout=null;
+function loadPeople(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?normalizePeople(v):[]}catch(e){console.error('Failed to load family tree from storage:',e);return []}}
 function normalizeParentType(value){
  const v=String(value||'').trim().toLowerCase();
  if(v==='adopted'||v==='adoptive')return 'adoptive';
