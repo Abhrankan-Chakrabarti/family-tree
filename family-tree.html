@@ -60,7 +60,7 @@ const $=id=>document.getElementById(id);
 const form=$('personForm'),viewport=$('treeViewport'),zoomLayer=$('zoomLayer'),wrapper=$('treeWrapper'),container=$('generationsContainer'),svg=$('connectionsSvg');
 let people=loadPeople(),zoomScale=1,cardBounds={},layoutVersion=0,lastElkLayout=null;
 function loadPeople(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?normalizePeople(v):[]}catch{return []}}
-function normalizePeople(input){const seen=new Set();return input.filter(p=>p&&typeof p==='object'&&p.id!==undefined&&p.id!==null&&String(p.id)!=='').map(p=>({id:String(p.id),name:String(p.name??'').trim(),birth:String(p.birth??'').trim(),gender:['M','F','U'].includes(p.gender)?p.gender:'U',fatherId:p.fatherId?String(p.fatherId):'',motherId:p.motherId?String(p.motherId):'',spouseId:p.spouseId?String(p.spouseId):'',notes:String(p.notes??'').trim()})).filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true})}
+function normalizePeople(input){const seen=new Set();return input.filter(p=>p&&typeof p==='object'&&p.id!==undefined&&p.id!==null&&String(p.id)!=='').map(p=>{const rec={id:String(p.id),name:String(p.name??'').trim(),birth:String(p.birth??'').trim(),gender:['M','F','U'].includes(p.gender)?p.gender:'U',fatherId:p.fatherId?String(p.fatherId):'',motherId:p.motherId?String(p.motherId):'',spouseId:p.spouseId?String(p.spouseId):'',notes:String(p.notes??'').replace(/\r\n/g,'\n').replace(/\r/g,'\n').trim()};if(p.gedcomName&&String(p.gedcomName).trim())rec.gedcomName=String(p.gedcomName).trim();if(p.pedigree&&String(p.pedigree).trim())rec.pedigree=String(p.pedigree).trim().toLowerCase();if(p.adopted)rec.adopted=true;if(p.adopDate&&String(p.adopDate).trim())rec.adopDate=String(p.adopDate).trim();return rec}).filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true})}
 function displayName(p){return p&&p.name?p.name:'(Unnamed Relative)'}
 function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(people))}catch(e){alert('Could not save to browser storage: '+e.message)}render()}
 function downloadFile(content,filename,mime){const blob=new Blob([content],{type:mime});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
@@ -288,9 +288,163 @@ function deletePerson(id){if(!confirm('Remove this person? References to them wi
 function clearTree(){if(!confirm('Delete all people in this tree? This cannot be undone unless you have a backup.'))return;people=[];cancelEdit();save()}
 function importJSON(event){const file=event.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const parsed=JSON.parse(reader.result);if(!Array.isArray(parsed))throw new Error('Expected an array of person records.');const normalized=normalizePeople(parsed);if(!normalized.length)throw new Error('No valid records with IDs were found.');if(!confirm(`Replace the current tree with ${normalized.length} people?`))return;people=normalized;cancelEdit();save();alert(`Imported ${people.length} people.`)}catch(err){alert('JSON import failed: '+err.message)}finally{event.target.value=''}};reader.onerror=()=>{alert('Could not read the selected file.');event.target.value=''};reader.readAsText(file)}
 function exportJSON(){downloadFile(JSON.stringify(people,null,2),'family-tree-backup.json','application/json;charset=utf-8')}
-function parseGEDCOM(text){const lines=text.split(/\r?\n/),individuals={},families={};let type=null,record=null,subtag='';for(const raw of lines){const line=raw.trim();if(!line)continue;const m=line.match(/^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?:\s+(.*))?$/i);if(!m)continue;const level=+m[1],pointer=m[2]||'',tag=m[3].toUpperCase(),value=(m[4]||'').trim();if(level===0){subtag='';if(tag==='INDI'&&pointer){type='INDI';record=individuals[pointer]={id:pointer,name:'',birth:'',gender:'U',fatherId:'',motherId:'',spouseId:'',notes:''}}else if(tag==='FAM'&&pointer){type='FAM';record=families[pointer]={husb:'',wife:'',chil:[]}}else{type=null;record=null}continue}if(!record)continue;if(type==='INDI'){if(level===1){subtag=tag;if(tag==='NAME')record.name=value.replace(/\//g,'').replace(/\s+/g,' ').trim();else if(tag==='SEX')record.gender=['M','F'].includes(value)?value:'U';else if(tag==='NOTE')record.notes+=value}else if(level===2){if(subtag==='BIRT'&&tag==='DATE')record.birth=value;else if(subtag==='NOTE'&&(tag==='CONT'||tag==='CONC'))record.notes+=(tag==='CONT'?'\n':'')+value}}else if(type==='FAM'&&level===1){if(tag==='HUSB')record.husb=value;else if(tag==='WIFE')record.wife=value;else if(tag==='CHIL')record.chil.push(value)}}Object.values(families).forEach(f=>{if(f.husb&&f.wife){if(individuals[f.husb])individuals[f.husb].spouseId=f.wife;if(individuals[f.wife])individuals[f.wife].spouseId=f.husb}f.chil.forEach(id=>{if(individuals[id]){if(f.husb)individuals[id].fatherId=f.husb;if(f.wife)individuals[id].motherId=f.wife}})});return Object.values(individuals)}
+function formatGedcomName(person){
+ if(person.gedcomName)return person.gedcomName;
+ const name=(person.name||'').trim();
+ if(!name)return '';
+ if(name.includes('/'))return name;
+ const words=name.split(/\s+/);
+ if(words.length===1)return words[0];
+ const last=words.pop();
+ return `${words.join(' ')} /${last}/`;
+}
+function parseGedcomName(raw){
+ const trimmed=String(raw||'').trim();
+ if(!trimmed)return {name:'',gedcomName:''};
+ const display=trimmed.replace(/\//g,'').replace(/\s+/g,' ').trim();
+ if(!display)return {name:'',gedcomName:''};
+ const standard=formatGedcomName({name:display});
+ return {name:display,gedcomName:(trimmed.includes('/')&&trimmed!==standard)?trimmed:''};
+}
+function buildCanonicalFamilies(list){
+ const byId=new Map(list.map(p=>[p.id,p]));
+ const fams=new Map();
+ const keyOf=(husb,wife)=>JSON.stringify([husb||'',wife||'']);
+ const ensureFam=(husb,wife)=>{
+  const k1=keyOf(husb,wife),k2=keyOf(wife,husb);
+  if(fams.has(k1))return fams.get(k1);
+  if(husb&&wife&&fams.has(k2))return fams.get(k2);
+  const f={husb:husb||'',wife:wife||'',children:[]};
+  fams.set(k1,f);
+  return f;
+ };
+ for(const p of list){
+  const fId=p.fatherId&&byId.has(p.fatherId)?p.fatherId:'';
+  const mId=p.motherId&&byId.has(p.motherId)?p.motherId:'';
+  if(fId||mId){
+   const fam=ensureFam(fId,mId);
+   if(!fam.children.includes(p.id))fam.children.push(p.id);
+  }
+ }
+ for(const p of list){
+  if(!p.spouseId||!byId.has(p.spouseId))continue;
+  const sp=byId.get(p.spouseId);
+  let husb=p.id,wife=sp.id;
+  if(p.gender==='F'||sp.gender==='M'){husb=sp.id;wife=p.id;}
+  ensureFam(husb,wife);
+ }
+ return [...fams.values()];
+}
+function parseGEDCOM(text){
+ const lines=String(text).split(/\r?\n/),individuals={},families={},meta={};
+ let type=null,record=null,subtag='',currentFamc='';
+ for(const raw of lines){
+  if(!raw.trim())continue;
+  const m=raw.match(/^\s*(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?: (.*))?$/i);
+  if(!m)continue;
+  const level=+m[1],pointer=m[2]||'',tag=m[3].toUpperCase(),value=m[4]??'';
+  const trimmedVal=value.trim();
+  if(level===0){
+   subtag='';currentFamc='';
+   if(tag==='INDI'&&pointer){
+    type='INDI';
+    record=individuals[pointer]={id:pointer,name:'',birth:'',gender:'U',fatherId:'',motherId:'',spouseId:'',notes:''};
+    meta[pointer]={famcPedigree:{},adopted:false,adopDate:'',adopFamc:''};
+   }else if(tag==='FAM'&&pointer){
+    type='FAM';
+    record=families[pointer]={husb:'',wife:'',chil:[]};
+   }else{type=null;record=null;}
+   continue;
+  }
+  if(!record)continue;
+  if(type==='INDI'){
+   if(level===1){
+    subtag=tag;currentFamc='';
+    if(tag==='NAME'){const parsed=parseGedcomName(trimmedVal);record.name=parsed.name;if(parsed.gedcomName)record.gedcomName=parsed.gedcomName;}
+    else if(tag==='SEX')record.gender=['M','F'].includes(trimmedVal)?trimmedVal:'U';
+    else if(tag==='NOTE')record.notes+=(record.notes?'\n':'')+value;
+    else if(tag==='FAMC')currentFamc=trimmedVal;
+    else if(tag==='ADOP')meta[record.id].adopted=true;
+   }else if(level===2){
+    if(subtag==='BIRT'&&tag==='DATE')record.birth=trimmedVal;
+    else if(subtag==='NOTE'&&tag==='CONT')record.notes+='\n'+value;
+    else if(subtag==='NOTE'&&tag==='CONC')record.notes+=value;
+    else if(subtag==='FAMC'&&tag==='PEDI'&&currentFamc&&trimmedVal)meta[record.id].famcPedigree[currentFamc]=trimmedVal.toLowerCase();
+    else if(subtag==='ADOP'&&tag==='DATE')meta[record.id].adopDate=trimmedVal;
+    else if(subtag==='ADOP'&&tag==='FAMC')meta[record.id].adopFamc=trimmedVal;
+   }
+  }else if(type==='FAM'&&level===1){
+   if(tag==='HUSB')record.husb=trimmedVal;
+   else if(tag==='WIFE')record.wife=trimmedVal;
+   else if(tag==='CHIL'&&trimmedVal&&!record.chil.includes(trimmedVal))record.chil.push(trimmedVal);
+  }
+ }
+ Object.entries(families).forEach(([famId,f])=>{
+  if(f.husb&&f.wife&&individuals[f.husb]&&individuals[f.wife]){
+   individuals[f.husb].spouseId=f.wife;
+   individuals[f.wife].spouseId=f.husb;
+  }
+  f.chil.forEach(id=>{
+   const child=individuals[id];if(!child)return;
+   if(f.husb)child.fatherId=f.husb;
+   if(f.wife)child.motherId=f.wife;
+   const m=meta[id];
+   const pedi=m?.famcPedigree[famId];
+   if(pedi)child.pedigree=pedi;
+  });
+ });
+ Object.entries(meta).forEach(([id,m])=>{
+  const p=individuals[id];if(!p)return;
+  if(m.adopted)p.adopted=true;
+  if(m.adopDate)p.adopDate=m.adopDate;
+ });
+ return Object.values(individuals);
+}
 function importGEDCOM(event){const file=event.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const imported=parseGEDCOM(reader.result);if(!imported.length)throw new Error('No individuals found.');if(!confirm(`Replace the current tree with ${imported.length} people?`))return;people=normalizePeople(imported);cancelEdit();save();alert(`Imported ${people.length} people.`)}catch(err){alert('GEDCOM import failed: '+err.message)}finally{event.target.value=''}};reader.onerror=()=>{alert('Could not read the selected file.');event.target.value=''};reader.readAsText(file)}
-function exportGEDCOM(){const idMap={};people.forEach((p,i)=>idMap[p.id]=`@I${i+1}@`);let ged='0 HEAD\n1 SOUR OfflineFamilyTreeBuilder\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n';people.forEach(p=>{const words=(p.name||'Unknown').split(/\s+/),last=words.length>1?words.pop():'';ged+=`0 ${idMap[p.id]} INDI\n1 NAME ${words.join(' ')} /${last}/\n`;if(p.gender!=='U')ged+=`1 SEX ${p.gender}\n`;if(p.birth)ged+=`1 BIRT\n2 DATE ${p.birth}\n`;if(p.notes)ged+=`1 NOTE ${p.notes.replace(/\r?\n/g,' ') }\n`});const fams=new Map();people.forEach(p=>{if(p.fatherId||p.motherId){const key='parents:'+JSON.stringify([p.fatherId,p.motherId]);if(!fams.has(key))fams.set(key,{husb:p.fatherId,wife:p.motherId,children:[]});fams.get(key).children.push(p.id)}if(p.spouseId){const pair=[p.id,p.spouseId].sort();const key='couple:'+JSON.stringify(pair);if(!fams.has(key)){const a=people.find(x=>x.id===pair[0]),b=people.find(x=>x.id===pair[1]);fams.set(key,{husb:a?.gender==='F'?b?.id:a?.id,wife:a?.gender==='F'?a?.id:b?.id,children:[]})}}});let n=0;fams.forEach(f=>{ged+=`0 @F${++n}@ FAM\n`;if(f.husb&&idMap[f.husb])ged+=`1 HUSB ${idMap[f.husb]}\n`;if(f.wife&&idMap[f.wife])ged+=`1 WIFE ${idMap[f.wife]}\n`;f.children.forEach(id=>{if(idMap[id])ged+=`1 CHIL ${idMap[id]}\n`})});ged+='0 TRLR\n';downloadFile(ged,'family-tree.ged','text/plain;charset=utf-8')}
+function serializeGEDCOM(list){
+ const idMap={};list.forEach((p,i)=>idMap[p.id]=`@I${i+1}@`);
+ const fams=buildCanonicalFamilies(list);
+ const famIdMap=new Map();const famcByPerson=new Map();const famsByPerson=new Map();
+ fams.forEach((f,i)=>{
+  const fid=`@F${i+1}@`;famIdMap.set(f,fid);
+  for(const sp of [f.husb,f.wife]){if(sp){if(!famsByPerson.has(sp))famsByPerson.set(sp,[]);famsByPerson.get(sp).push(fid);}}
+  for(const cid of f.children){if(!famcByPerson.has(cid))famcByPerson.set(cid,[]);famcByPerson.get(cid).push(fid);}
+ });
+ let ged='0 HEAD\n1 SOUR OfflineFamilyTreeBuilder\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n';
+ list.forEach(p=>{
+  ged+=`0 ${idMap[p.id]} INDI\n`;
+  const gName=formatGedcomName(p);
+  if(gName)ged+=`1 NAME ${gName}\n`;
+  if(p.gender!=='U')ged+=`1 SEX ${p.gender}\n`;
+  if(p.birth)ged+=`1 BIRT\n2 DATE ${p.birth}\n`;
+  if(p.notes){
+   const noteLines=String(p.notes).replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n');
+   ged+=`1 NOTE${noteLines[0]?' '+noteLines[0]:''}\n`;
+   for(let i=1;i<noteLines.length;i++)ged+=`2 CONT${noteLines[i]?' '+noteLines[i]:''}\n`;
+  }
+  const famcList=famcByPerson.get(p.id)||[];
+  for(const fid of famcList){
+   ged+=`1 FAMC ${fid}\n`;
+   if(p.pedigree)ged+=`2 PEDI ${p.pedigree}\n`;
+  }
+  const famsList=famsByPerson.get(p.id)||[];
+  for(const fid of famsList)ged+=`1 FAMS ${fid}\n`;
+  if(p.adopted||p.adopDate){
+   ged+=`1 ADOP\n`;
+   if(p.adopDate)ged+=`2 DATE ${p.adopDate}\n`;
+   if(famcList.length)ged+=`2 FAMC ${famcList[0]}\n`;
+  }
+ });
+ fams.forEach(f=>{
+  ged+=`0 ${famIdMap.get(f)} FAM\n`;
+  if(f.husb&&idMap[f.husb])ged+=`1 HUSB ${idMap[f.husb]}\n`;
+  if(f.wife&&idMap[f.wife])ged+=`1 WIFE ${idMap[f.wife]}\n`;
+  f.children.forEach(id=>{if(idMap[id])ged+=`1 CHIL ${idMap[id]}\n`;});
+ });
+ ged+='0 TRLR\n';
+ return ged;
+}
+function exportGEDCOM(){downloadFile(serializeGEDCOM(people),'family-tree.ged','text/plain;charset=utf-8')}
 function applyZoom(){zoomLayer.style.transform=`scale(${zoomScale})`;$('zoomDisplay').textContent=Math.round(zoomScale*100)+'%';const w=parseFloat(wrapper.style.width)||wrapper.scrollWidth,h=parseFloat(wrapper.style.height)||wrapper.scrollHeight;zoomLayer.style.width=(w*zoomScale)+'px';zoomLayer.style.height=(h*zoomScale)+'px'}
 function adjustZoom(delta){const old=zoomScale;zoomScale=Math.min(2.5,Math.max(.3,Math.round((zoomScale+delta)*100)/100));if(old===zoomScale)return;applyZoom()}
 function resetZoom(){zoomScale=1;applyZoom();viewport.scrollTo({left:0,top:0,behavior:'smooth'})}
