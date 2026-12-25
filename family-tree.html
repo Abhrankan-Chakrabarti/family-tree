@@ -22,6 +22,21 @@ main{flex:1;overflow:auto;position:relative;cursor:grab;overscroll-behavior:cont
 .card.female{border-left-color:#db2777}.card.editing{outline:2px solid #f59e0b;background:#fffbeb}.card h3{margin:0 0 5px;font-size:1rem;overflow-wrap:anywhere}.card h3.unnamed{color:var(--muted);font-style:italic}.card p{margin:3px 0;font-size:.82rem;color:var(--muted);overflow-wrap:anywhere}.card .notes{margin-top:7px;font-style:italic;color:var(--text);white-space:pre-wrap}.card-actions button{padding:4px 8px;font-size:.75rem;background:#e5e7eb;color:#374151}.card-actions button.edit-btn{background:#dbeafe;color:#1e40af}
 .zoom-controls{position:fixed;bottom:20px;right:24px;z-index:30;display:flex;align-items:center;gap:6px;background:var(--panel);padding:6px 10px;border-radius:8px;border:1px solid var(--border);box-shadow:0 4px 12px #0002}.zoom-controls button{padding:6px 12px;font-size:.85rem;background:#e5e7eb;color:var(--text)}.zoom-level{font-size:.82rem;font-weight:700;min-width:48px;text-align:center}
 .empty{color:var(--muted);padding:20px}.status{font-size:.78rem;color:var(--muted);line-height:1.4}
+.rel-panel{border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.rel-panel h2{font-size:.9rem;margin:0;text-transform:uppercase;color:var(--primary);letter-spacing:.03em}
+.rel-group{display:flex;flex-direction:column;gap:6px}
+.rel-group h3{font-size:.82rem;margin:4px 0 0;color:var(--text)}
+.rel-row{display:flex;align-items:center;gap:4px;background:#f9fafb;border:1px solid var(--border);border-radius:6px;padding:6px;flex-wrap:wrap}
+.rel-row .rel-name{font-size:.8rem;font-weight:600;flex:1 1 100%;overflow-wrap:anywhere}
+.rel-row select{width:auto;flex:1;min-width:0;padding:4px 6px;font-size:.78rem}
+.rel-row button.rel-del{background:#fee2e2;color:#b91c1c;padding:4px 8px;font-size:.78rem;line-height:1}
+.rel-add{display:flex;flex-direction:column;gap:6px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:8px}
+.rel-add-opts{display:flex;gap:6px}.rel-add-opts select{flex:1;min-width:0;padding:6px;font-size:.8rem}
+.rel-add button{padding:7px;font-size:.8rem}
+.rel-empty{font-size:.78rem;color:var(--muted);margin:0;font-style:italic}
+.rel-hint{font-size:.76rem;color:var(--muted);margin:4px 0 0;line-height:1.35}
+.card.rel-selected{outline:2px solid #059669;background:#ecfdf5}
+.card-actions button.links-btn{background:#d1fae5;color:#065f46}
 @media(max-width:760px){body{flex-direction:column}aside{width:100%;min-width:0;max-height:48vh;border-right:0;border-bottom:1px solid var(--border)}main{min-height:52vh}.zoom-controls{bottom:12px;right:12px}}
 </style>
 </head>
@@ -38,12 +53,44 @@ main{flex:1;overflow:auto;position:relative;cursor:grab;overscroll-behavior:cont
 <label for="name">Full Name (optional for unknown relatives)</label><input id="name" type="text" placeholder="e.g. Jane Doe">
 <label for="birth">Birth Year / Date</label><input id="birth" type="text" placeholder="e.g. 1985 or 12 MAY 1985">
 <label for="gender">Gender</label><select id="gender"><option value="U">Unspecified</option><option value="F">Female</option><option value="M">Male</option></select>
+<div id="quickRelFields">
 <label for="fatherId">Father</label><select id="fatherId"><option value="">-- None --</option></select>
 <label for="motherId">Mother</label><select id="motherId"><option value="">-- None --</option></select>
 <label for="spouseId">Spouse</label><select id="spouseId"><option value="">-- None --</option></select>
+</div>
+<p class="rel-hint" id="editRelHint" hidden>Edit parents, spouses, and relationship types in <strong>Manage Relationships</strong> below.</p>
 <label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Birthplace, occupation, etc."></textarea>
 <div class="form-actions"><button type="submit" id="submitBtn">+ Add Person</button><button type="button" class="secondary" id="cancelEditBtn" hidden>Cancel</button></div>
 </form>
+<section class="rel-panel" id="relationshipsPanel">
+<h2>Manage Relationships</h2>
+<select id="relPersonSelect"><option value="">-- Select person --</option></select>
+<div id="relPanelBody" hidden>
+<div class="rel-group">
+<h3>Parents</h3>
+<div id="relParentsList"></div>
+<div class="rel-add">
+<select id="addParentId"><option value="">-- Add parent --</option></select>
+<div class="rel-add-opts">
+<select id="addParentRole"><option value="father">Father</option><option value="mother">Mother</option><option value="parent">Parent</option></select>
+<select id="addParentType"><option value="biological">Biological</option><option value="adoptive">Adoptive</option><option value="step">Step</option><option value="foster">Foster</option></select>
+</div>
+<button type="button" class="import-btn" id="addParentBtn">+ Add Parent</button>
+</div>
+</div>
+<div class="rel-group">
+<h3>Spouses / Partners</h3>
+<div id="relSpousesList"></div>
+<div class="rel-add">
+<select id="addSpouseId"><option value="">-- Add spouse / partner --</option></select>
+<div class="rel-add-opts">
+<select id="addSpouseType"><option value="marriage">Marriage</option><option value="partner">Partner</option><option value="divorced">Divorced</option></select>
+</div>
+<button type="button" class="import-btn" id="addSpouseBtn">+ Add Spouse / Partner</button>
+</div>
+</div>
+</div>
+</section>
 <p class="status">Your tree is stored locally in this browser. Export a JSON backup regularly. Importing replaces the current tree after confirmation.</p>
 <button class="danger" id="resetBtn">Reset Tree</button>
 </aside>
@@ -61,7 +108,7 @@ const form=$('personForm'),viewport=$('treeViewport'),zoomLayer=$('zoomLayer'),w
 const PARENT_ROLES=['father','mother','parent'];
 const PARENT_TYPES=['biological','adoptive','step','foster'];
 const SPOUSE_TYPES=['marriage','partner','divorced'];
-let people=loadPeople(),zoomScale=1,cardBounds={},layoutVersion=0,lastElkLayout=null;
+let people=loadPeople(),zoomScale=1,cardBounds={},layoutVersion=0,lastElkLayout=null,activeRelId='';
 function loadPeople(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?normalizePeople(v):[]}catch(e){console.error('Failed to load family tree from storage:',e);return []}}
 function normalizeParentType(value){
  const v=String(value||'').trim().toLowerCase();
@@ -137,7 +184,7 @@ function makeInfo(card,label,value,className=''){if(!value)return;const p=docume
 function formatRelList(rels,defaultType){return rels.map(r=>{const t=people.find(p=>p.id===r.personId);if(!t)return '';return r.type&&r.type!==defaultType?`${displayName(t)} (${r.type})`:displayName(t)}).filter(Boolean).join(', ')}
 function createPersonCard(person,editingId){
  const card=document.createElement('article');
- card.className='card'+(person.gender==='F'?' female':'')+(editingId===person.id?' editing':'');
+ card.className='card'+(person.gender==='F'?' female':'')+(editingId===person.id?' editing':'')+(activeRelId===person.id?' rel-selected':'');
  card.dataset.id=person.id;
  card.style.position='absolute';card.style.left='48px';card.style.top='48px';
  const h=document.createElement('h3');h.className=person.name?'':'unnamed';h.textContent=displayName(person);card.appendChild(h);
@@ -152,8 +199,9 @@ function createPersonCard(person,editingId){
  makeInfo(card,'Notes',person.notes,'notes');
  const actions=document.createElement('div');actions.className='card-actions';
  const edit=document.createElement('button');edit.className='edit-btn';edit.textContent='Edit';edit.addEventListener('click',()=>startEdit(person.id));
+ const links=document.createElement('button');links.className='links-btn';links.textContent='Links';links.addEventListener('click',()=>selectRelPerson(person.id));
  const remove=document.createElement('button');remove.textContent='Remove';remove.addEventListener('click',()=>deletePerson(person.id));
- actions.append(edit,remove);card.appendChild(actions);return card;
+ actions.append(edit,links,remove);card.appendChild(actions);return card;
 }
 function buildElkGraph(){
  const nodes=[...container.querySelectorAll('.card[data-id]')];
@@ -333,7 +381,7 @@ function drawElkEdges(layout){
  }
 }
 async function render(){
- const token=++layoutVersion;const editingId=$('editId').value;if(!editingId)renderDropdowns();
+ const token=++layoutVersion;const editingId=$('editId').value;if(!editingId)renderDropdowns();renderRelationshipPanel();
  container.replaceChildren();svg.replaceChildren();cardBounds={};lastElkLayout=null;
  if(!people.length){const p=document.createElement('p');p.className='empty';p.textContent='Your tree is empty. Import a JSON backup or GEDCOM file to get started.';container.appendChild(p);wrapper.style.width='696px';wrapper.style.height='496px';svg.setAttribute('width','696');svg.setAttribute('height','496');zoomLayer.style.width='696px';zoomLayer.style.height='496px';return;}
  const cardById=new Map();for(const person of people){const card=createPersonCard(person,editingId);cardById.set(person.id,card);container.appendChild(card);}
@@ -358,12 +406,77 @@ async function render(){
 }
 function measureCards(){const wr=wrapper.getBoundingClientRect();document.querySelectorAll('.card[data-id]').forEach(card=>{const r=card.getBoundingClientRect();cardBounds[card.dataset.id]={left:(r.left-wr.left)/zoomScale,right:(r.right-wr.left)/zoomScale,top:(r.top-wr.top)/zoomScale,bottom:(r.bottom-wr.top)/zoomScale,centerX:((r.left+r.right)/2-wr.left)/zoomScale,centerY:((r.top+r.bottom)/2-wr.top)/zoomScale,width:r.width/zoomScale,height:r.height/zoomScale}})}
 function updateCanvasSize(){const maxRight=Math.max(600,...Object.values(cardBounds).map(b=>b.right))+48;const maxBottom=Math.max(400,...Object.values(cardBounds).map(b=>b.bottom))+80;const width=Math.max(maxRight,parseFloat(wrapper.style.width)||0),height=Math.max(maxBottom,parseFloat(wrapper.style.height)||0);wrapper.style.width=width+'px';wrapper.style.height=height+'px';svg.setAttribute('width',width);svg.setAttribute('height',height);svg.setAttribute('viewBox',`0 0 ${width} ${height}`);zoomLayer.style.width=(width*zoomScale)+'px';zoomLayer.style.height=(height*zoomScale)+'px'}
-function startEdit(id){const p=people.find(x=>x.id===id);if(!p)return;$('editId').value=p.id;$('formModeLabel').textContent='Editing: '+displayName(p);$('submitBtn').textContent='Save Changes';$('cancelEditBtn').hidden=false;$('name').value=p.name;$('birth').value=p.birth;$('gender').value=p.gender;renderDropdowns(p.id);$('fatherId').value=p.fatherId;$('motherId').value=p.motherId;$('spouseId').value=p.spouseId;$('notes').value=p.notes;render();$('name').focus()}
-function cancelEdit(){ $('editId').value='';$('formModeLabel').textContent='Add New Person';$('submitBtn').textContent='+ Add Person';$('cancelEditBtn').hidden=true;form.reset();render() }
+function makeSelect(options,value,onChange){
+ const sel=document.createElement('select');
+ for(const [val,label] of options){const opt=new Option(label,val);if(val===value)opt.selected=true;sel.add(opt);}
+ sel.addEventListener('change',()=>onChange(sel.value));
+ return sel;
+}
+function renderRelationshipPanel(){
+ const sel=$('relPersonSelect');
+ if(!sel)return;
+ if(activeRelId&&!people.some(p=>p.id===activeRelId))activeRelId='';
+ sel.replaceChildren(new Option('-- Select person --',''));
+ people.forEach(p=>{const opt=new Option(`${displayName(p)}${p.birth?' ('+p.birth+')':''}`,p.id);if(p.id===activeRelId)opt.selected=true;sel.add(opt);});
+ const body=$('relPanelBody');
+ const person=people.find(p=>p.id===activeRelId);
+ if(!person){body.hidden=true;return;}
+ body.hidden=false;
+ const pList=$('relParentsList');pList.replaceChildren();
+ const parents=person.parents||[];
+ if(!parents.length){const empty=document.createElement('p');empty.className='rel-empty';empty.textContent='No parents linked.';pList.appendChild(empty);}
+ else parents.forEach(rel=>{
+  const target=people.find(p=>p.id===rel.personId);
+  const row=document.createElement('div');row.className='rel-row';
+  const label=document.createElement('span');label.className='rel-name';label.textContent=target?displayName(target):'(Missing Person)';row.appendChild(label);
+  row.appendChild(makeSelect([['father','Father'],['mother','Mother'],['parent','Parent']],rel.role,val=>{rel.role=val;syncLegacyFields(person);save();}));
+  row.appendChild(makeSelect([['biological','Biological'],['adoptive','Adoptive'],['step','Step'],['foster','Foster']],rel.type,val=>{rel.type=val;syncLegacyFields(person);save();}));
+  const del=document.createElement('button');del.type='button';del.className='rel-del';del.title='Remove parent';del.textContent='×';
+  del.addEventListener('click',()=>{person.parents=(person.parents||[]).filter(r=>r.personId!==rel.personId);syncLegacyFields(person);save();});
+  row.appendChild(del);pList.appendChild(row);
+ });
+ const existingParentIds=new Set(parents.map(r=>r.personId));
+ const addP=$('addParentId');addP.replaceChildren(new Option('-- Add parent --',''));
+ people.forEach(p=>{if(p.id===person.id||existingParentIds.has(p.id))return;addP.add(new Option(`${displayName(p)}${p.birth?' ('+p.birth+')':''}`,p.id));});
+
+ const sList=$('relSpousesList');sList.replaceChildren();
+ const spouses=person.spouses||[];
+ if(!spouses.length){const empty=document.createElement('p');empty.className='rel-empty';empty.textContent='No spouses or partners linked.';sList.appendChild(empty);}
+ else spouses.forEach(rel=>{
+  const target=people.find(p=>p.id===rel.personId);
+  const row=document.createElement('div');row.className='rel-row';
+  const label=document.createElement('span');label.className='rel-name';label.textContent=target?displayName(target):'(Missing Person)';row.appendChild(label);
+  row.appendChild(makeSelect([['marriage','Marriage'],['partner','Partner'],['divorced','Divorced']],rel.type,val=>{
+   rel.type=val;
+   if(target&&Array.isArray(target.spouses)){const back=target.spouses.find(s=>s.personId===person.id);if(back)back.type=val;}
+   save();
+  }));
+  const del=document.createElement('button');del.type='button';del.className='rel-del';del.title='Remove spouse / partner';del.textContent='×';
+  del.addEventListener('click',()=>{
+   removeSpouse(person,rel.personId);
+   if(target)removeSpouse(target,person.id);
+   save();
+  });
+  row.appendChild(del);sList.appendChild(row);
+ });
+ const existingSpouseIds=new Set(spouses.map(s=>s.personId));
+ const addS=$('addSpouseId');addS.replaceChildren(new Option('-- Add spouse / partner --',''));
+ people.forEach(p=>{if(p.id===person.id||existingSpouseIds.has(p.id))return;addS.add(new Option(`${displayName(p)}${p.birth?' ('+p.birth+')':''}`,p.id));});
+}
+function selectRelPerson(id){
+ activeRelId=id||'';
+ renderRelationshipPanel();
+ render();
+ const panel=$('relationshipsPanel');if(panel&&activeRelId)panel.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function startEdit(id){const p=people.find(x=>x.id===id);if(!p)return;$('editId').value=p.id;$('formModeLabel').textContent='Editing: '+displayName(p);$('submitBtn').textContent='Save Changes';$('cancelEditBtn').hidden=false;$('quickRelFields').hidden=true;$('editRelHint').hidden=false;$('name').value=p.name;$('birth').value=p.birth;$('gender').value=p.gender;$('notes').value=p.notes;activeRelId=p.id;render();$('name').focus()}
+function cancelEdit(){ $('editId').value='';$('formModeLabel').textContent='Add New Person';$('submitBtn').textContent='+ Add Person';$('cancelEditBtn').hidden=true;$('quickRelFields').hidden=false;$('editRelHint').hidden=true;form.reset();render() }
 function upsertSpouse(person,spouseId,type='marriage'){
  if(!person||!spouseId||person.id===spouseId)return;
  if(!Array.isArray(person.spouses))person.spouses=[];
- if(!person.spouses.some(s=>s.personId===spouseId))person.spouses.push({personId:spouseId,type});
+ const existing=person.spouses.find(s=>s.personId===spouseId);
+ if(existing)existing.type=type;
+ else person.spouses.push({personId:spouseId,type});
  syncLegacyFields(person);
 }
 function removeSpouse(person,spouseId){
@@ -374,30 +487,15 @@ function removeSpouse(person,spouseId){
 form.addEventListener('submit',e=>{
  e.preventDefault();
  const editId=$('editId').value;
- const name=$('name').value.trim(),birth=$('birth').value.trim(),gender=$('gender').value,fatherId=$('fatherId').value,motherId=$('motherId').value,spouseId=$('spouseId').value,notes=$('notes').value.trim();
- if(editId && (fatherId===editId||motherId===editId||spouseId===editId)){alert('A person cannot be their own parent or spouse.');return}
- if(fatherId&&fatherId===motherId){alert('Father and mother cannot be the same person.');return}
+ const name=$('name').value.trim(),birth=$('birth').value.trim(),gender=$('gender').value,notes=$('notes').value.trim();
  if(editId){
+  // Independent of relationship editing: only update basic person fields here
   const existing=people.find(p=>p.id===editId);if(!existing)return;
-  const prevPrimaryFather=existing.fatherId,prevPrimaryMother=existing.motherId,prevPrimarySpouse=existing.spouseId;
-  // Preserve any additional (non-primary) parents while updating the primary father/mother slots
-  const extraParents=(existing.parents||[]).filter(r=>!(r.role==='father'&&r.personId===prevPrimaryFather)&&!(r.role==='mother'&&r.personId===prevPrimaryMother));
-  const nextParents=[];
-  if(fatherId){const prev=existing.parents.find(r=>r.personId===fatherId);nextParents.push({personId:fatherId,role:'father',type:prev?prev.type:'biological'});}
-  if(motherId){const prev=existing.parents.find(r=>r.personId===motherId);nextParents.push({personId:motherId,role:'mother',type:prev?prev.type:'biological'});}
-  for(const r of extraParents){if(!nextParents.some(x=>x.personId===r.personId))nextParents.push(r);}
-  // Preserve any additional spouses while updating the primary spouse slot
-  if(prevPrimarySpouse&&prevPrimarySpouse!==spouseId){
-   removeSpouse(existing,prevPrimarySpouse);
-   const oldSpouse=people.find(p=>p.id===prevPrimarySpouse);if(oldSpouse)removeSpouse(oldSpouse,editId);
-  }
-  const restSpouses=(existing.spouses||[]).filter(s=>s.personId!==spouseId);
-  existing.spouses=spouseId?[{personId:spouseId,type:(existing.spouses.find(s=>s.personId===spouseId)?.type||'marriage')},...restSpouses]:restSpouses;
-  existing.name=name;existing.birth=birth;existing.gender=gender;existing.notes=notes;existing.parents=nextParents;
-  syncLegacyFields(existing);
-  if(spouseId){const newSpouse=people.find(p=>p.id===spouseId);if(newSpouse)upsertSpouse(newSpouse,editId);}
+  existing.name=name;existing.birth=birth;existing.gender=gender;existing.notes=notes;
   cancelEdit();
  }else{
+  const fatherId=$('fatherId').value,motherId=$('motherId').value,spouseId=$('spouseId').value;
+  if(fatherId&&fatherId===motherId){alert('Father and mother cannot be the same person.');return}
   const id='I'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
   const parents=[];
   if(fatherId)parents.push({personId:fatherId,role:'father',type:'biological'});
@@ -409,8 +507,8 @@ form.addEventListener('submit',e=>{
  }
  save();
 });
-function deletePerson(id){if(!confirm('Remove this person? References to them will be cleared.'))return;if($('editId').value===id)cancelEdit();people=people.filter(p=>p.id!==id).map(p=>{p.parents=(p.parents||[]).filter(r=>r.personId!==id);p.spouses=(p.spouses||[]).filter(s=>s.personId!==id);return syncLegacyFields(p);});save()}
-function clearTree(){if(!confirm('Delete all people in this tree? This cannot be undone unless you have a backup.'))return;people=[];cancelEdit();save()}
+function deletePerson(id){if(!confirm('Remove this person? References to them will be cleared.'))return;if($('editId').value===id)cancelEdit();if(activeRelId===id)activeRelId='';people=people.filter(p=>p.id!==id).map(p=>{p.parents=(p.parents||[]).filter(r=>r.personId!==id);p.spouses=(p.spouses||[]).filter(s=>s.personId!==id);return syncLegacyFields(p);});save()}
+function clearTree(){if(!confirm('Delete all people in this tree? This cannot be undone unless you have a backup.'))return;people=[];activeRelId='';cancelEdit();save()}
 function importJSON(event){const file=event.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const parsed=JSON.parse(reader.result);if(!Array.isArray(parsed))throw new Error('Expected an array of person records.');const normalized=normalizePeople(parsed);if(!normalized.length)throw new Error('No valid records with IDs were found.');if(!confirm(`Replace the current tree with ${normalized.length} people?`))return;people=normalized;cancelEdit();save();alert(`Imported ${people.length} people.`)}catch(err){alert('JSON import failed: '+err.message)}finally{event.target.value=''}};reader.onerror=()=>{alert('Could not read the selected file.');event.target.value=''};reader.readAsText(file)}
 function exportJSON(){downloadFile(JSON.stringify(people,null,2),'family-tree-backup.json','application/json;charset=utf-8')}
 function formatGedcomName(person){
@@ -602,7 +700,26 @@ function applyZoom(){zoomLayer.style.transform=`scale(${zoomScale})`;$('zoomDisp
 function adjustZoom(delta){const old=zoomScale;zoomScale=Math.min(2.5,Math.max(.3,Math.round((zoomScale+delta)*100)/100));if(old===zoomScale)return;applyZoom()}
 function resetZoom(){zoomScale=1;applyZoom();viewport.scrollTo({left:0,top:0,behavior:'smooth'})}
 let pan=null;viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('.card')||e.target.closest('button'))return;pan={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};viewport.classList.add('panning');viewport.setPointerCapture(e.pointerId)});viewport.addEventListener('pointermove',e=>{if(!pan)return;viewport.scrollLeft=pan.left-(e.clientX-pan.x);viewport.scrollTop=pan.top-(e.clientY-pan.y)});function stopPan(){pan=null;viewport.classList.remove('panning')}viewport.addEventListener('pointerup',stopPan);viewport.addEventListener('pointercancel',stopPan);
-$('importJsonBtn').addEventListener('click',()=>$('jsonFileInput').click());$('exportJsonBtn').addEventListener('click',exportJSON);$('importGedBtn').addEventListener('click',()=>$('gedFileInput').click());$('exportGedBtn').addEventListener('click',exportGEDCOM);$('jsonFileInput').addEventListener('change',importJSON);$('gedFileInput').addEventListener('change',importGEDCOM);$('cancelEditBtn').addEventListener('click',cancelEdit);$('resetBtn').addEventListener('click',clearTree);$('zoomIn').addEventListener('click',()=>adjustZoom(.15));$('zoomOut').addEventListener('click',()=>adjustZoom(-.15));$('zoomReset').addEventListener('click',resetZoom);window.addEventListener('resize',()=>requestAnimationFrame(()=>{measureCards();if(lastElkLayout)drawElkEdges(lastElkLayout);updateCanvasSize()}));
+$('importJsonBtn').addEventListener('click',()=>$('jsonFileInput').click());$('exportJsonBtn').addEventListener('click',exportJSON);$('importGedBtn').addEventListener('click',()=>$('gedFileInput').click());$('exportGedBtn').addEventListener('click',exportGEDCOM);$('jsonFileInput').addEventListener('change',importJSON);$('gedFileInput').addEventListener('change',importGEDCOM);$('cancelEditBtn').addEventListener('click',cancelEdit);$('resetBtn').addEventListener('click',clearTree);$('zoomIn').addEventListener('click',()=>adjustZoom(.15));$('zoomOut').addEventListener('click',()=>adjustZoom(-.15));$('zoomReset').addEventListener('click',resetZoom);
+$('relPersonSelect').addEventListener('change',e=>{activeRelId=e.target.value;renderRelationshipPanel();render();});
+$('addParentBtn').addEventListener('click',()=>{
+ const person=people.find(p=>p.id===activeRelId);const parentId=$('addParentId').value;
+ if(!person||!parentId||parentId===person.id)return;
+ if(!Array.isArray(person.parents))person.parents=[];
+ if(!person.parents.some(r=>r.personId===parentId)){
+  person.parents.push({personId:parentId,role:$('addParentRole').value,type:$('addParentType').value});
+  syncLegacyFields(person);save();
+ }
+});
+$('addSpouseBtn').addEventListener('click',()=>{
+ const person=people.find(p=>p.id===activeRelId);const spouseId=$('addSpouseId').value;
+ if(!person||!spouseId||spouseId===person.id)return;
+ const type=$('addSpouseType').value;
+ upsertSpouse(person,spouseId,type);
+ const partner=people.find(p=>p.id===spouseId);if(partner)upsertSpouse(partner,person.id,type);
+ save();
+});
+window.addEventListener('resize',()=>requestAnimationFrame(()=>{measureCards();if(lastElkLayout)drawElkEdges(lastElkLayout);updateCanvasSize()}));
 render();applyZoom();
 </script>
 </body>
