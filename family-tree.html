@@ -182,6 +182,79 @@ function renderDropdowns(excludeId=''){for(const id of ['fatherId','motherId','s
 function getGeneration(person,memo=new Map(),visiting=new Set()) {if(memo.has(person.id))return memo.get(person.id);if(visiting.has(person.id))return 0;visiting.add(person.id);let value=0;for(const rel of person.parents||[]){const parent=people.find(p=>p.id===rel.personId);if(parent)value=Math.max(value,getGeneration(parent,memo,visiting)+1);}visiting.delete(person.id);memo.set(person.id,value);return value}
 function makeInfo(card,label,value,className=''){if(!value)return;const p=document.createElement('p');if(className)p.className=className;const strong=document.createElement('strong');strong.textContent=label+': ';p.append(strong,document.createTextNode(value));card.appendChild(p)}
 function formatRelList(rels,defaultType){return rels.map(r=>{const t=people.find(p=>p.id===r.personId);if(!t)return '';return r.type&&r.type!==defaultType?`${displayName(t)} (${r.type})`:displayName(t)}).filter(Boolean).join(', ')}
+const RELATIONSHIP_STYLES={
+ biological:{color:'#64748b',dash:'',label:'Biological'},
+ adoptive:{color:'#2563eb',dash:'',label:'Adoptive'},
+ step:{color:'#7c3aed',dash:'6 5',label:'Step'},
+ foster:{color:'#0d9488',dash:'2 4',label:'Foster'},
+ spouse:{color:'#db2777',dash:'6 5',label:'Spouse / Partner'}
+};
+function getParentEdgeStyle(type){
+ return RELATIONSHIP_STYLES[type]||RELATIONSHIP_STYLES.biological;
+}
+function getParentEdgeType(child,parentId){
+ const rel=(child?.parents||[]).find(r=>r.personId===parentId);
+ return rel?rel.type:'biological';
+}
+function deriveSiblingRelationships(list=people){
+ const byId=new Map(list.map(p=>[p.id,p]));
+ const spousePairs=new Set();
+ for(const p of list){
+  for(const s of p.spouses||[]){
+   if(!s.personId||!byId.has(s.personId))continue;
+   spousePairs.add([p.id,s.personId].sort().join('|'));
+  }
+ }
+ const results=[];
+ for(let i=0;i<list.length;i++){
+  for(let j=i+1;j<list.length;j++){
+   const a=list[i],b=list[j];
+   const aParents=(a.parents||[]).filter(r=>byId.has(r.personId));
+   const bParents=(b.parents||[]).filter(r=>byId.has(r.personId));
+   if(!aParents.length||!bParents.length)continue;
+   const aByType={biological:new Set(),adoptive:new Set(),foster:new Set(),step:new Set(),all:new Set()};
+   const bByType={biological:new Set(),adoptive:new Set(),foster:new Set(),step:new Set(),all:new Set()};
+   for(const r of aParents){aByType[r.type]?.add(r.personId);aByType.all.add(r.personId);}
+   for(const r of bParents){bByType[r.type]?.add(r.personId);bByType.all.add(r.personId);}
+   const sharedBio=[...aByType.biological].filter(id=>bByType.biological.has(id)).sort();
+   const sharedAdoptive=[...aByType.adoptive].filter(id=>bByType.adoptive.has(id)).sort();
+   const sharedFoster=[...aByType.foster].filter(id=>bByType.foster.has(id)).sort();
+   const sharedAny=[...aByType.all].filter(id=>bByType.all.has(id)).sort();
+   const types=[];
+   if(sharedBio.length>=2)types.push('full');
+   else if(sharedBio.length===1)types.push('half');
+   if(sharedAdoptive.length>=1)types.push('adoptive');
+   if(sharedFoster.length>=1)types.push('foster');
+   const stepLinks=[];
+   if(!sharedAny.length){
+    for(const pa of aParents){
+     for(const pb of bParents){
+      if(pa.personId===pb.personId)continue;
+      if(spousePairs.has([pa.personId,pb.personId].sort().join('|'))){
+       stepLinks.push({parentAId:pa.personId,parentBId:pb.personId});
+      }
+     }
+    }
+    if(stepLinks.length)types.push('step');
+   }
+   if(!types.length)continue;
+   const [idA,idB]=[a.id,b.id].sort();
+   results.push({
+    a:idA,b:idB,types,
+    sharedBiologicalParentIds:sharedBio,
+    sharedAdoptiveParentIds:sharedAdoptive,
+    sharedFosterParentIds:sharedFoster,
+    stepLinks
+   });
+  }
+ }
+ return results;
+}
+function getPersonSiblings(personId,list=people){
+ return deriveSiblingRelationships(list)
+  .filter(rel=>rel.a===personId||rel.b===personId)
+  .map(rel=>({personId:rel.a===personId?rel.b:rel.a,types:rel.types}));
+}
 function createPersonCard(person,editingId){
  const card=document.createElement('article');
  card.className='card'+(person.gender==='F'?' female':'')+(editingId===person.id?' editing':'')+(activeRelId===person.id?' rel-selected':'');
