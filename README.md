@@ -4,10 +4,11 @@ A lightweight, offline-first family tree editor built with plain HTML, CSS, Java
 
 ## Features
 
-- **Add, edit, and remove people** with optional names (for unknown relatives), birth year/date, gender, father, mother, spouse, and notes.
-- **Automatic graph layout** using ELK.js (`layered` algorithm, orthogonal routing) rendered with SVG connectors.
+- **Add, edit, and remove people** with optional names (for unknown relatives), birth year/date, gender (`M`, `F`, `X`, `U`), notes, and independent **Manage Relationships** controls for multiple parents (`father`, `mother`, `parent` · `biological`, `adoptive`, `step`, `foster`) and spouses/partners (`marriage`, `partner`, `divorced`).
+- **Automatic graph layout** using ELK.js (`layered` algorithm, orthogonal routing, `BRANDES_KOEPF` node placement) rendered with relationship-coded SVG connectors, collision-avoiding spouse detours, and a collapsible legend.
+- **Derived sibling highlighting** on hover/selection (full, half, adoptive, foster, and step-siblings computed dynamically, never stored redundantly).
 - **Local persistence** via browser `localStorage` under the `myFamilyTree` key.
-- **Import & export** in both JSON backup format and GEDCOM 5.5.1 (`.ged`).
+- **Import & export** in JSON backup format and **GEDCOM 5.5.1 / 7.0** (`.ged`, defaulting to 5.5.1 on export; preserves event metadata, `PEDI`/`PHRASE`, nested `ADOP.FAMC.ADOP`, UTF-8, and unknown extension tags).
 - **Pan & zoom viewport** (30%–250% zoom controls, click-and-drag panning, responsive mobile layout).
 - **100% offline** — all dependencies are stored in this repository.
 
@@ -63,7 +64,8 @@ Open the folder in VS Code, install the **Live Server** extension, right-click `
 3. **Graph model** —
    - Each person becomes a `person:<id>` node.
    - Each unique `(fatherId, motherId)` parent pair creates a compact `10×10` junction node (`family:<n>`) with edges from the parents to the junction and from the junction to their children.
-   - Layout options use the `layered` algorithm directed `DOWN` with `ORTHOGONAL` edge routing, `LAYER_SWEEP` crossing minimization, `NETWORK_SIMPLEX` node placement, and `GREEDY` cycle breaking.
+   - Layout options use the `layered` algorithm directed `DOWN` with `ORTHOGONAL` edge routing, `LAYER_SWEEP` crossing minimization, `BRANDES_KOEPF` node placement (override via `?layout=NETWORK_SIMPLEX`), and `GREEDY` cycle breaking.
+   - Opt-in browser rendering timings are available via `?profile=1` (logs counts and durations to DevTools Console; disabled by default).
 
 4. **SVG edge rendering** —
    - Parent–child edges are drawn from ELK's computed `startPoint`, `bendPoints`, and `endPoint` coordinates.
@@ -76,6 +78,18 @@ Open the folder in VS Code, install the **Live Server** extension, right-click `
 - All tree data stays in your browser's `localStorage` (`myFamilyTree`). Clearing browser data will remove it unless you export a backup.
 - Use **Backup JSON** regularly to save a copy of your tree.
 - **Import JSON** and **Import .GED** replace the current tree after a confirmation prompt.
+
+## Self-Hosted Deployment (Gitea + Nginx)
+
+The repository is hosted on self-hosted Gitea (`https://git.abhrankan.duckdns.org/abhrankan/family-tree.git`) and served as a static site via Nginx on EC2 (since Gitea does not include built-in Pages):
+
+- **URL:** `https://family.abhrankan.duckdns.org/`
+- **Checkout path:** `/var/www/family-tree`
+- **Access & headers:** Protected by Nginx `auth_basic` (`Basic realm="Family Tree"`), Let's Encrypt TLS, `X-Robots-Tag: noindex, nofollow, noarchive`, and `X-Frame-Options: DENY`.
+- **Updating:** Pull the latest commits on the EC2 host:
+  ```bash
+  git -C /var/www/family-tree pull --ff-only
+  ```
 
 ## GitHub Pages Deployment
 
