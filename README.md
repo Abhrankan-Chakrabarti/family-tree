@@ -16,10 +16,12 @@ A lightweight, offline-first family tree editor built with plain HTML, CSS, Java
 
 ```text
 family-tree/
-├── family-tree.html     # Complete application (UI, state, import/export, SVG rendering)
-├── elk-api.js           # Local ELK.js browser API wrapper (runs the layout in a Web Worker)
-├── elk-worker.min.js    # Minified ELK.js Web Worker bundle (no CDN needed)
-└── README.md            # Project documentation
+├── family-tree.html       # Complete application (UI, state, import/export, SVG rendering)
+├── elk-api.js             # Local ELK.js browser API wrapper (runs the layout in a Web Worker)
+├── elk-worker.min.js      # Minified ELK.js Web Worker bundle (no CDN needed)
+├── README.md              # Project documentation
+├── RELEASE_CHECKLIST.md   # Pre-release, worker, and post-release verification checklist
+└── CHANGELOG.md           # Release notes and version history
 ```
 
 ## Local Setup
@@ -49,6 +51,34 @@ Then open the printed localhost URL and navigate to `/family-tree.html`.
 ### Using VS Code
 
 Open the folder in VS Code, install the **Live Server** extension, right-click `family-tree.html`, and choose **Open with Live Server**.
+
+## Offline Distribution & Browser Requirements
+
+The application is **offline-capable** (no backend, CDN, or internet connection required), but it must still be served over **HTTP(S)** for reliable browser Web Worker operation. Opening `family-tree.html` directly via `file://` is **not** a supported deployment method.
+
+### Required Files
+
+Keep all three runtime files together in the same directory without renaming or relocating them (unless you update their references in `family-tree.html`):
+
+- `family-tree.html` — Application interface, family data management, SVG rendering, and import/export logic.
+- `elk-api.js` — ELK.js browser API and layout integration.
+- `elk-worker.min.js` — Locally bundled Web Worker used for graph layout.
+
+### Verifying an Offline Copy
+
+Before distributing an offline archive:
+
+1. Extract the files into a clean directory and disconnect from the internet.
+2. Start a local static HTTP server (e.g., `python -m http.server 8000`) and open `http://localhost:8000/family-tree.html` in a **fresh browser profile**.
+3. Confirm in DevTools that `elk-worker.min.js` loads with HTTP 200 in **Network** and that **Console** has no worker initialization errors or non-worker fallback warnings (such as `Falling back to non-web worker version`).
+4. Create/edit relationships, refresh to verify `localStorage` persistence, and test JSON backup/restore and GEDCOM import/export.
+
+### Known Limitations
+
+- Direct `file://` execution is not supported for full layout because browsers restrict Web Worker loading over `file://`.
+- If Web Worker initialization fails, the app shows a diagnostic message and falls back to a simplified grid layout (not the full ELK layout engine).
+- Family data is stored in browser `localStorage`, isolated per browser and origin (different browsers or ports have separate storage).
+- There is no automatic cloud synchronization or multi-user collaboration; use **Backup JSON** regularly.
 
 ## ELK.js Architecture
 
