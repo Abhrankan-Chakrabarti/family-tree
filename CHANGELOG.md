@@ -2,7 +2,12 @@
 
 All notable changes to **Offline Family Tree Builder** are documented in this file.
 
-## [Unreleased] — vX.Y.Z
+## [1.0.0] — 2026-12-30
+
+### Verification Status
+
+- **Local HTTP verification (`90a144d`):** Passed (`family-tree.html`, `elk-api.js`, and `elk-worker.min.js` returned HTTP `200`; zero Console errors/warnings; no `/favicon.ico` 404; parent–child ELK layout passed without freezing).
+- **EC2 live-host verification (`https://family.abhrankan.duckdns.org/`):** Pending post-release validation (site is behind Nginx HTTP Basic Auth).
 
 ### Highlights
 
@@ -14,7 +19,7 @@ All notable changes to **Offline Family Tree Builder** are documented in this fi
 - **Performance:** Precomputed/filtered spouse routing (~29× faster on a 94-person tree), `BRANDES_KOEPF` default node placement (override via `?layout=NETWORK_SIMPLEX`), and opt-in `?profile=1` browser rendering profiler.
 - **Data portability:** JSON backup/restore (backward-compatible with legacy scalar backups) and preservation-first **GEDCOM 5.5.1** (default export) and **GEDCOM 7.0** import/export (`DEAT`, `CAUS`, `PLAC`, `MARR`, `RESI`, `EMAIL`, `NPFX`, `CONT`/`CONC`, `PEDI`/`PHRASE`, nested `ADOP.FAMC.ADOP`, UTF-8, BOM stripping, `@VOID@`, leading `@@` escaping, `HEAD.SCHMA` extension declarations).
 - **Local persistence:** Browser `localStorage` under the `myFamilyTree` key.
-- **Documentation:** Added `RELEASE_CHECKLIST.md`, `CHANGELOG.md`, and self-hosted Gitea/Nginx deployment instructions.
+- **Documentation:** Added `RELEASE_CHECKLIST.md`, `CHANGELOG.md`, self-hosted Gitea/Nginx deployment instructions, and inline SVG favicon.
 
 ### Distribution Requirements
 
