@@ -14,7 +14,7 @@ h1{font-size:1.25rem;margin:0 0 4px}.form-mode{font-size:.8rem;font-weight:700;c
 label{font-size:.85rem;font-weight:600;display:block;margin:8px 0 4px}
 input,select,textarea{width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;font-size:.9rem}
 button{background:var(--primary);color:white;border:0;padding:10px;border-radius:6px;font-weight:600;cursor:pointer}button:hover{opacity:.9}button.secondary{background:#4b5563}button.import-btn{background:#059669}button.danger{background:#dc2626;margin-top:auto}
-.toolbar{display:grid;grid-template-columns:1fr 1fr;gap:6px}.toolbar button{font-size:.78rem;padding:8px 6px}.form-actions,.card-actions{display:flex;gap:8px;margin-top:10px}.form-actions button{flex:1}
+.toolbar{display:grid;grid-template-columns:1fr 1fr;gap:6px}.toolbar button{font-size:.78rem;padding:8px 6px}.ged-export-opt{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--muted)}.ged-export-opt label{margin:0;white-space:nowrap;font-weight:600;font-size:.78rem}.ged-export-opt select{padding:5px 8px;font-size:.78rem}.form-actions,.card-actions{display:flex;gap:8px;margin-top:10px}.form-actions button{flex:1}
 main{flex:1;overflow:auto;position:relative;cursor:grab;overscroll-behavior:contain}main.panning{cursor:grabbing;user-select:none}
 #zoomLayer{transform-origin:0 0;display:block;width:max-content;height:max-content}#treeWrapper{position:relative;padding:48px;display:block;width:max-content;min-width:100%;min-height:100%}
 #connectionsSvg{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:visible}#generationsContainer{position:relative;z-index:2;width:max-content}
@@ -60,6 +60,7 @@ main{flex:1;overflow:auto;position:relative;cursor:grab;overscroll-behavior:cont
 <button class="import-btn" id="importGedBtn">Import .GED</button><button class="secondary" id="exportGedBtn">Export .GED</button>
 <input type="file" id="jsonFileInput" accept=".json,application/json" hidden><input type="file" id="gedFileInput" accept=".ged,.gedcom,text/plain" hidden>
 </div>
+<div class="ged-export-opt"><label for="gedExportVersion">GEDCOM Export</label><select id="gedExportVersion"><option value="5.5.1" selected>5.5.1 (default)</option><option value="7.0">7.0</option></select></div>
 <form id="personForm">
 <div class="form-mode" id="formModeLabel">Add New Person</div><input type="hidden" id="editId">
 <label for="name">Full Name (optional for unknown relatives)</label><input id="name" type="text" placeholder="e.g. Jane Doe">
@@ -1198,7 +1199,7 @@ function serializeGEDCOM(list,options={}){
  ged+='0 TRLR\n';
  return ged;
 }
-function exportGEDCOM(){downloadFile(serializeGEDCOM(people),'family-tree.ged','text/plain;charset=utf-8')}
+function exportGEDCOM(){const version=$('gedExportVersion')?.value==='7.0'?'7.0':'5.5.1';downloadFile(serializeGEDCOM(people,{version}),'family-tree.ged','text/plain;charset=utf-8')}
 function applyZoom(){zoomLayer.style.transform=`scale(${zoomScale})`;$('zoomDisplay').textContent=Math.round(zoomScale*100)+'%';const w=parseFloat(wrapper.style.width)||wrapper.scrollWidth,h=parseFloat(wrapper.style.height)||wrapper.scrollHeight;zoomLayer.style.width=(w*zoomScale)+'px';zoomLayer.style.height=(h*zoomScale)+'px'}
 function adjustZoom(delta){const old=zoomScale;zoomScale=Math.min(2.5,Math.max(.3,Math.round((zoomScale+delta)*100)/100));if(old===zoomScale)return;applyZoom()}
 function resetZoom(){zoomScale=1;applyZoom();viewport.scrollTo({left:0,top:0,behavior:'smooth'})}
