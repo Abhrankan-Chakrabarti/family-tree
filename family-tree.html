@@ -1057,7 +1057,9 @@ function serializeGEDCOM7(list){
  const extTags=new Set();
  const escVal=(tag,val)=>GEDCOM_POINTER_TAGS.has(tag)?val:escapeGedcom7Value(val);
  const serNode=(node,level)=>{
-  const tag=String(node.tag||'').toUpperCase();
+  const rawTag=String(node.tag||'').toUpperCase();
+  // RIN was removed in GEDCOM 7.0; emit as schema-declared _RIN extension to stay valid and lossless
+  const tag=rawTag==='RIN'?'_RIN':rawTag;
   if(tag.startsWith('_'))extTags.add(tag);
   const rawVal=node.value??'';
   const v=escVal(tag,rawVal);

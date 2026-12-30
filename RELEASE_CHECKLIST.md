@@ -40,6 +40,18 @@ Serve the project over HTTP(S) — direct `file://` execution is **not** a suppo
 - [ ] Test a fresh extraction offline rather than relying on an existing browser cache.
 - [ ] Confirm the documented deployment URL works.
 
+## Independent GEDCOM 7.0 Validation
+
+- **Validator:** [`python-gedcom7`](https://github.com/DavidMStraub/python-gedcom7) `1.4.0` (`gedcom7.loads` + `gedcom7.validate`)
+- **Date:** `2026-12-31`
+- **Issue found & fixed:** On a `5.5.1 → 7.0` export of the local 96-person MyHeritage tree, `python-gedcom7` reported `131` errors (`96× INDI > RIN`, `35× FAM > RIN`) because `RIN` was removed in GEDCOM 7.0. Fixed in `serializeGEDCOM7()` by emitting `RIN` as a schema-declared `_RIN` extension under `HEAD.SCHMA` (leaving the `5.5.1` exporter unchanged).
+
+| Fixture | Top-level records | Validation issues |
+|---------|------------------:|------------------:|
+| Synthetic representative (`UTF-8`, `@@`, `CONT`, `SEX X`/`U`, `PEDI OTHER`/`PHRASE`, `ADOP.FAMC.ADOP BOTH`, `BIRT`/`DEAT`/`CAUS`/`PLAC`/`RESI`/`EMAIL`, `MARR`, `_CUSTOM` + `SCHMA`) | 10 | **0** |
+| Synthetic edge cases (unnamed `//`, single-word name, `foster`, 3-parent child, divorced/partner, blank note lines, `@@` escaping) | 9 | **0** |
+| Local 96-person MyHeritage `5.5.1 → 7.0` export *(not committed)* | 133 | **0** *(down from 131)* |
+
 ## Post-release
 
 - [ ] Verify the hosted application (`https://family.abhrankan.duckdns.org/` and/or GitHub Pages mirror).

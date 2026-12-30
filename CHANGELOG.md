@@ -2,6 +2,20 @@
 
 All notable changes to **Offline Family Tree Builder** are documented in this file.
 
+## [Unreleased] — v1.1.0
+
+### Added
+
+- **GEDCOM export version selector:** Added a compact **GEDCOM Export** dropdown (`5.5.1` default, `7.0`) in the sidebar toolbar routing into `serializeGEDCOM(people, { version })`, keeping the existing **Export .GED** button and `family-tree.ged` filename unchanged.
+
+### Fixed
+
+- **GEDCOM 7.0 `RIN` conformance:** Mapped removed GEDCOM 5.5.1 `RIN` substructures (`INDI > RIN`, `FAM > RIN`) to schema-declared `_RIN` extensions under `HEAD.SCHMA` in `serializeGEDCOM7()`, resolving all 131 errors reported by `python-gedcom7` `1.4.0` on a 96-person MyHeritage `5.5.1 → 7.0` export while keeping `5.5.1` output unchanged.
+
+### Validation
+
+- Validated representative synthetic, edge-case, and local 96-person MyHeritage `5.5.1 → 7.0` exports with `python-gedcom7` `1.4.0` — **0 errors** across all three fixtures (see `RELEASE_CHECKLIST.md`).
+
 ## [1.0.0] — 2026-12-30
 
 ### Verification Status
